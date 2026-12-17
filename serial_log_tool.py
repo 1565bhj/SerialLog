@@ -1,0 +1,603 @@
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+from typing import Optional
+
+from PySide6.QtCore import QEasingCurve, QIODeviceBase, QPropertyAnimation, QRegularExpression, QSettings, QTimer, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QTextCursor
+from PySide6.QtSerialPort import QSerialPort, QSerialPortInfo
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QFormLayout,
+    QGraphicsDropShadowEffect,
+    QGraphicsOpacityEffect,
+    QFrame,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QPlainTextEdit,
+    QSizePolicy,
+    QSpinBox,
+    QSplitter,
+    QStatusBar,
+    QVBoxLayout,
+    QWidget,
+)
+
+
+class SerialLogWindow(QMainWindow):
+    """柔和、简洁的串口日志工具主窗口。"""
+
+    notice = Signal(str, str)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.serial_port = QSerialPort(self)
+        self.receive_buffer = bytearray()
+        self.last_ports: list[str] = []
+        self.user_scrolling_paused = False
+        self.is_closing = False
+        self.status_animation = None
+        self.status_opacity = None
+        self.open_glow = None
+        self.glow_animation = None
+        self.hero_glow = None
+        self.hero_animation = None
+        self.intro_animation = None
+        self.intro_opacity = None
+        self.settings = QSettings("SerialLogTool", "SerialLogTool")
+        self.saved_port_name = ""
+
+        self.setWindowTitle("串口日志工具")
+        self.resize(1120, 760)
+        self.setMinimumSize(900, 600)
+        self._build_ui()
+        self._apply_style()
+        self._connect_signals()
+        self._load_defaults()
+        self.refresh_ports()
+        QTimer.singleShot(80, self._start_intro_animation)
+
+        self.port_refresh_timer = QTimer(self)
+        self.port_refresh_timer.setInterval(2000)
+        self.port_refresh_timer.timeout.connect(self.refresh_ports)
+        self.port_refresh_timer.start()
+
+    def _build_ui(self) -> None:
+        central = QWidget()
+        central.setObjectName("centralWidget")
+        self.setCentralWidget(central)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(22, 18, 22, 14)
+        root.setSpacing(14)
+
+        hero_card = QFrame()
+        hero_card.setObjectName("heroCard")
+        self.hero_glow = QGraphicsDropShadowEffect(hero_card)
+        self.hero_glow.setBlurRadius(28)
+        self.hero_glow.setOffset(0, 6)
+        self.hero_glow.setColor(QColor(116, 184, 220, 75))
+        hero_card.setGraphicsEffect(self.hero_glow)
+        title_row = QHBoxLayout(hero_card)
+        title_row.setContentsMargins(20, 16, 20, 16)
+        title = QLabel("串口日志工具")
+        title.setObjectName("titleLabel")
+        subtitle = QLabel("接收  ·  过滤  ·  发送  ·  保存")
+        subtitle.setObjectName("subtitleLabel")
+        title_row.addWidget(title)
+        title_row.addSpacing(18)
+        title_row.addWidget(subtitle)
+        title_row.addStretch()
+        live_hint = QLabel("LIVE SERIAL")
+        live_hint.setObjectName("liveHint")
+        title_row.addWidget(live_hint)
+        root.addWidget(hero_card)
+
+        settings_card = QFrame()
+        settings_card.setObjectName("card")
+        settings_layout = QGridLayout(settings_card)
+        settings_layout.setContentsMargins(16, 14, 16, 14)
+        settings_layout.setHorizontalSpacing(12)
+        settings_layout.setVerticalSpacing(10)
+
+        self.port_combo = QComboBox()
+        self.port_combo.setMinimumWidth(150)
+        self.refresh_ports_button = QPushButton("刷新")
+        self.refresh_ports_button.setObjectName("secondaryButton")
+        self.refresh_ports_button.setToolTip("立即刷新可用串口")
+        self.open_button = QPushButton("打开串口")
+        self.open_button.setObjectName("primaryButton")
+        self.open_glow = QGraphicsDropShadowEffect(self.open_button)
+        self.open_glow.setBlurRadius(26)
+        self.open_glow.setOffset(0, 0)
+        self.open_glow.setColor(QColor(91, 166, 214, 105))
+        self.open_button.setGraphicsEffect(self.open_glow)
+        self.port_status = QLabel("未连接")
+        self.port_status.setObjectName("statusPill")
+        self.status_opacity = QGraphicsOpacityEffect(self.port_status)
+        self.status_opacity.setOpacity(1.0)
+        self.port_status.setGraphicsEffect(self.status_opacity)
+
+        self.baud_combo = QComboBox()
+        self.baud_combo.addItems(["9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600", "1000000"])
+        self.baud_combo.setCurrentText("115200")
+        self.data_bits_combo = QComboBox()
+        self.data_bits_combo.addItems(["5", "6", "7", "8"])
+        self.data_bits_combo.setCurrentText("8")
+        self.parity_combo = QComboBox()
+        self.parity_combo.addItems(["None", "Even", "Odd", "Mark", "Space"])
+        self.stop_bits_combo = QComboBox()
+        self.stop_bits_combo.addItems(["1", "1.5", "2"])
+        self.encoding_combo = QComboBox()
+        self.encoding_combo.addItems(["utf-8", "gbk", "ascii", "latin-1"])
+        self.encoding_combo.setCurrentText("utf-8")
+
+        def make_setting_pair(label_text: str, control: QWidget) -> QWidget:
+            pair = QWidget()
+            pair_layout = QHBoxLayout(pair)
+            pair_layout.setContentsMargins(0, 0, 0, 0)
+            pair_layout.setSpacing(5)
+            label = QLabel(label_text)
+            label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
+            pair_layout.addWidget(label)
+            pair_layout.addWidget(control)
+            return pair
+
+        port_pair = make_setting_pair("串口", self.port_combo)
+        baud_pair = make_setting_pair("波特率", self.baud_combo)
+        data_pair = make_setting_pair("数据位", self.data_bits_combo)
+        parity_pair = make_setting_pair("校验位", self.parity_combo)
+        stop_pair = make_setting_pair("停止位", self.stop_bits_combo)
+        encoding_pair = make_setting_pair("编码", self.encoding_combo)
+
+        settings_layout.setHorizontalSpacing(8)
+        settings_layout.addWidget(port_pair, 0, 0, 1, 2)
+        settings_layout.addWidget(self.refresh_ports_button, 0, 2)
+        settings_layout.addWidget(baud_pair, 0, 3, 1, 2)
+        settings_layout.addWidget(data_pair, 0, 5, 1, 2)
+        settings_layout.addWidget(self.open_button, 0, 7)
+        settings_layout.addWidget(self.port_status, 0, 8)
+        settings_layout.addWidget(parity_pair, 1, 0, 1, 2)
+        settings_layout.addWidget(stop_pair, 1, 2, 1, 2)
+        settings_layout.addWidget(encoding_pair, 1, 4, 1, 2)
+        settings_layout.setColumnStretch(8, 1)
+        self._add_shadow(settings_card, blur_radius=22, y_offset=5, alpha=28)
+        root.addWidget(settings_card)
+
+        content_splitter = QSplitter(Qt.Orientation.Horizontal)
+        content_splitter.setChildrenCollapsible(False)
+        root.addWidget(content_splitter, 1)
+
+        log_card = QFrame()
+        log_card.setObjectName("card")
+        log_layout = QVBoxLayout(log_card)
+        log_layout.setContentsMargins(16, 14, 16, 14)
+        log_layout.setSpacing(10)
+
+        filter_row = QHBoxLayout()
+        filter_title = QLabel("接收日志")
+        filter_title.setObjectName("sectionTitle")
+        self.filter_checkbox = QCheckBox("启用前缀过滤")
+        self.filter_prefix_edit = QLineEdit()
+        self.filter_prefix_edit.setPlaceholderText("例如 [spi]")
+        self.filter_prefix_edit.setMaximumWidth(170)
+        self.clear_button = QPushButton("清空")
+        self.clear_button.setObjectName("secondaryButton")
+        self.pause_button = QPushButton("暂停滚动")
+        self.pause_button.setObjectName("secondaryButton")
+        filter_row.addWidget(filter_title)
+        filter_row.addStretch()
+        filter_row.addWidget(self.filter_checkbox)
+        filter_row.addWidget(self.filter_prefix_edit)
+        filter_row.addWidget(self.clear_button)
+        filter_row.addWidget(self.pause_button)
+        log_layout.addLayout(filter_row)
+
+        self.log_output = QPlainTextEdit()
+        self.log_output.setObjectName("logOutput")
+        self.log_output.setReadOnly(True)
+        self.log_output.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self.log_output.setFont(QFont("Consolas", 10))
+        self.log_output.setPlaceholderText("打开串口后，接收到的日志会显示在这里")
+        log_layout.addWidget(self.log_output, 1)
+
+        send_group = QGroupBox("发送日志")
+        send_layout = QVBoxLayout(send_group)
+        send_row = QHBoxLayout()
+        self.send_input = QLineEdit()
+        self.send_input.setPlaceholderText("输入要发送的文本")
+        self.line_ending_combo = QComboBox()
+        self.line_ending_combo.addItems(["无换行", "LF (\\n)", "CRLF (\\r\\n)"])
+        self.send_button = QPushButton("发送")
+        self.send_button.setObjectName("primaryButton")
+        send_row.addWidget(self.send_input, 1)
+        send_row.addWidget(self.line_ending_combo)
+        send_row.addWidget(self.send_button)
+        send_layout.addLayout(send_row)
+        log_layout.addWidget(send_group)
+        self._add_shadow(send_group, blur_radius=18, y_offset=4, alpha=22)
+        self._add_shadow(log_card, blur_radius=22, y_offset=5, alpha=28)
+        content_splitter.addWidget(log_card)
+
+        right_panel = QWidget()
+        right_layout = QVBoxLayout(right_panel)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setSpacing(12)
+
+        save_group = QGroupBox("保存日志")
+        save_layout = QFormLayout(save_group)
+        save_layout.setContentsMargins(14, 18, 14, 14)
+        self.save_folder_edit = QLineEdit()
+        self.save_folder_edit.setPlaceholderText("保存文件夹")
+        self.choose_folder_button = QPushButton("选择")
+        self.choose_folder_button.setObjectName("secondaryButton")
+        folder_row = QHBoxLayout()
+        folder_row.setContentsMargins(0, 0, 0, 0)
+        folder_row.addWidget(self.save_folder_edit, 1)
+        folder_row.addWidget(self.choose_folder_button)
+        self.file_name_edit = QLineEdit("log.txt")
+        save_layout.addRow("文件夹", folder_row)
+        save_layout.addRow("文件名", self.file_name_edit)
+        self.save_button = QPushButton("保存当前显示日志")
+        self.save_button.setObjectName("primaryButton")
+        save_layout.addRow("", self.save_button)
+        self._add_shadow(save_group, blur_radius=18, y_offset=4, alpha=22)
+        right_layout.addWidget(save_group)
+
+        help_group = QGroupBox("使用提示")
+        help_layout = QVBoxLayout(help_group)
+        help_layout.setContentsMargins(14, 18, 14, 14)
+        hints = [
+            "日志按换行逐条显示。",
+            "过滤匹配不区分英文字母大小写。",
+            "保存操作会覆盖同名文件。",
+            "暂停滚动只暂停界面自动跟随，接收仍会继续。",
+        ]
+        for hint in hints:
+            label = QLabel(f"• {hint}")
+            label.setWordWrap(True)
+            help_layout.addWidget(label)
+        help_layout.addStretch()
+        self._add_shadow(help_group, blur_radius=18, y_offset=4, alpha=22)
+        right_layout.addWidget(help_group, 1)
+        content_splitter.addWidget(right_panel)
+        content_splitter.setStretchFactor(0, 4)
+        content_splitter.setStretchFactor(1, 1)
+        content_splitter.setSizes([800, 280])
+
+        self.setStatusBar(QStatusBar())
+        self.statusBar().showMessage("就绪")
+
+    def _add_shadow(self, widget: QWidget, blur_radius: int = 18, y_offset: int = 4, alpha: int = 24) -> None:
+        shadow = QGraphicsDropShadowEffect(widget)
+        shadow.setBlurRadius(blur_radius)
+        shadow.setOffset(0, y_offset)
+        shadow.setColor(QColor(46, 71, 89, alpha))
+        widget.setGraphicsEffect(shadow)
+
+    def _start_intro_animation(self) -> None:
+        # 保留顶部光晕动画，主窗口使用稳定的不透明渲染，避免部分系统下控件消失。
+        if self.hero_glow is not None:
+            self.hero_animation = QPropertyAnimation(self.hero_glow, b"blurRadius", self)
+            self.hero_animation.setDuration(2100)
+            self.hero_animation.setStartValue(22)
+            self.hero_animation.setEndValue(36)
+            self.hero_animation.setEasingCurve(QEasingCurve.Type.InOutSine)
+            self.hero_animation.setLoopCount(-1)
+            self.hero_animation.start()
+
+    def _set_open_button_glow(self, connected: bool) -> None:
+        if self.open_glow is None:
+            return
+        if self.glow_animation is not None:
+            self.glow_animation.stop()
+        if connected:
+            self.open_glow.setColor(QColor(68, 188, 157, 130))
+            self.glow_animation = QPropertyAnimation(self.open_glow, b"blurRadius", self)
+            self.glow_animation.setDuration(1350)
+            self.glow_animation.setStartValue(18)
+            self.glow_animation.setEndValue(31)
+            self.glow_animation.setEasingCurve(QEasingCurve.Type.InOutSine)
+            self.glow_animation.setLoopCount(-1)
+            self.glow_animation.start()
+        else:
+            self.open_glow.setColor(QColor(91, 166, 214, 105))
+            self.open_glow.setBlurRadius(21)
+
+    def _apply_style(self) -> None:
+        self.setStyleSheet(
+            """
+            QWidget { color: #294354; font-size: 13px; }
+            QMainWindow { background: #eaf3f8; }
+            #centralWidget { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1, stop: 0 #f7fbfd, stop: 0.42 #eaf5fa, stop: 1 #eef0fb); }
+            #heroCard { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0, stop: 0 #ffffff, stop: 0.52 #f4fcff, stop: 1 #f8f4ff); border: 1px solid #ffffff; border-radius: 18px; }
+            #titleLabel { color: #24495d; font-size: 26px; font-weight: 800; }
+            #subtitleLabel { color: #7293a3; font-size: 13px; }
+            #liveHint { color: #278c78; font-size: 11px; font-weight: 800; letter-spacing: 2px; padding: 6px 10px; border: 1px solid #a4ddce; border-radius: 8px; background: #e2faf3; }
+            #card, QGroupBox { background: #ffffff; border: 1px solid #ffffff; border-radius: 15px; }
+            QGroupBox { margin-top: 8px; padding-top: 8px; font-weight: 700; color: #4b7183; }
+            QGroupBox::title { subcontrol-origin: margin; left: 14px; padding: 0 7px; color: #5d8294; background: #eff7fa; }
+            QComboBox, QLineEdit, QSpinBox { background: #ffffff; color: #294354; border: 1px solid #cfe0e8; border-radius: 8px; padding: 7px 9px; min-height: 18px; }
+            QComboBox:hover, QLineEdit:hover, QSpinBox:hover { border: 1px solid #94cbe0; background: #ffffff; }
+            QComboBox:focus, QLineEdit:focus, QSpinBox:focus { border: 1px solid #76bad8; background: #ffffff; }
+            QComboBox QAbstractItemView { background: #ffffff; color: #294354; selection-background-color: #d7f0fa; border: 1px solid #a9d1e1; }
+            QPushButton { border: 0; border-radius: 9px; padding: 8px 14px; min-height: 18px; font-weight: 600; }
+            QPushButton:pressed { padding-top: 10px; padding-bottom: 6px; }
+            #primaryButton { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1, stop: 0 #71c7e5, stop: 0.5 #7aa6e8, stop: 1 #b49de2); color: white; font-weight: 800; border: 1px solid #ffffff; }
+            #primaryButton:hover { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1, stop: 0 #83d6ee, stop: 0.5 #8eb7f3, stop: 1 #c4aceb); }
+            #primaryButton:disabled { background: #c9d8df; color: #718895; border-color: #e4edf0; }
+            #secondaryButton { background: #eef7fa; color: #557586; border: 1px solid #d2e4eb; }
+            #secondaryButton:hover { background: #dcf0f7; color: #315d70; border-color: #a9d0df; }
+            #statusPill { background: #edf8fb; color: #5c8b9d; border: 1px solid #c4e1e9; border-radius: 10px; padding: 5px 10px; font-weight: 700; }
+            #sectionTitle { font-size: 15px; font-weight: 800; color: #365f73; }
+            #logOutput { background: #fcfeff; color: #294354; border: 1px solid #d3e4eb; border-radius: 11px; padding: 8px; selection-background-color: #c7e9f4; selection-color: #1f475b; }
+            QCheckBox { spacing: 6px; color: #557586; }
+            QCheckBox::indicator { width: 15px; height: 15px; border-radius: 4px; border: 1px solid #b3cfda; background: #ffffff; }
+            QCheckBox::indicator:checked { background: #74c9d7; border-color: #55aabb; }
+            QStatusBar { color: #7594a2; background: #ffffff; border-top: 1px solid #cde0e8; }
+            QScrollBar:vertical { background: #e5f1f6; width: 11px; margin: 2px; border-radius: 5px; }
+            QScrollBar::handle:vertical { background: #b3d6e2; border-radius: 5px; min-height: 24px; }
+            QScrollBar::handle:vertical:hover { background: #82bfd2; }
+            """
+        )
+
+    def _connect_signals(self) -> None:
+        self.refresh_ports_button.clicked.connect(self.refresh_ports)
+        self.open_button.clicked.connect(self.toggle_serial)
+        self.clear_button.clicked.connect(self.log_output.clear)
+        self.pause_button.clicked.connect(self.toggle_pause)
+        self.send_button.clicked.connect(self.send_text)
+        self.send_input.returnPressed.connect(self.send_text)
+        self.choose_folder_button.clicked.connect(self.choose_save_folder)
+        self.save_button.clicked.connect(self.save_logs)
+        self.serial_port.readyRead.connect(self.read_serial_data)
+        self.serial_port.errorOccurred.connect(self.handle_serial_error)
+        self.filter_checkbox.toggled.connect(self.update_filter_state)
+        self.filter_prefix_edit.textChanged.connect(self.update_filter_state)
+
+    def _load_defaults(self) -> None:
+        desktop = Path.home() / "Desktop"
+        if not desktop.exists():
+            desktop = Path.home()
+
+        self.saved_port_name = self.settings.value("port", "", type=str)
+        self.baud_combo.setCurrentText(self.settings.value("baud_rate", "115200", type=str))
+        self.data_bits_combo.setCurrentText(self.settings.value("data_bits", "8", type=str))
+        self.parity_combo.setCurrentText(self.settings.value("parity", "None", type=str))
+        self.stop_bits_combo.setCurrentText(self.settings.value("stop_bits", "1", type=str))
+        self.encoding_combo.setCurrentText(self.settings.value("encoding", "utf-8", type=str))
+        self.filter_checkbox.setChecked(self.settings.value("filter_enabled", False, type=bool))
+        self.filter_prefix_edit.setText(self.settings.value("filter_prefix", "", type=str))
+        self.filter_prefix_edit.setEnabled(self.filter_checkbox.isChecked())
+        self.save_folder_edit.setText(self.settings.value("save_folder", str(desktop), type=str))
+        self.file_name_edit.setText(self.settings.value("file_name", "log.txt", type=str))
+        self.line_ending_combo.setCurrentText(self.settings.value("line_ending", "无换行", type=str))
+
+    def refresh_ports(self) -> None:
+        available = [info.portName() for info in QSerialPortInfo.availablePorts()]
+        current = self.port_combo.currentText()
+        self.last_ports = available
+        self.port_combo.blockSignals(True)
+        self.port_combo.clear()
+        self.port_combo.addItems(available)
+        preferred = current or self.saved_port_name
+        if preferred in available:
+            self.port_combo.setCurrentText(preferred)
+        self.port_combo.blockSignals(False)
+
+        if self.serial_port.isOpen() and self.serial_port.portName() not in available:
+            disconnected_name = self.serial_port.portName()
+            self.serial_port.close()
+            self.update_connection_ui(False)
+            self.show_notice(f"串口 {disconnected_name} 已断开", "warning")
+        elif not available and not self.serial_port.isOpen():
+            self.port_status.setText("未发现串口")
+
+    def toggle_serial(self) -> None:
+        if self.serial_port.isOpen():
+            self.serial_port.close()
+            self.update_connection_ui(False)
+            self.show_notice("串口已关闭", "info")
+            return
+        self.open_serial()
+
+    def open_serial(self) -> None:
+        port_name = self.port_combo.currentText().strip()
+        if not port_name:
+            self.show_notice("请先选择可用串口", "warning")
+            return
+
+        self.serial_port.setPortName(port_name)
+        self.serial_port.setBaudRate(int(self.baud_combo.currentText()))
+        self.serial_port.setDataBits({"5": QSerialPort.DataBits.Data5, "6": QSerialPort.DataBits.Data6, "7": QSerialPort.DataBits.Data7, "8": QSerialPort.DataBits.Data8}[self.data_bits_combo.currentText()])
+        self.serial_port.setParity({"None": QSerialPort.Parity.NoParity, "Even": QSerialPort.Parity.EvenParity, "Odd": QSerialPort.Parity.OddParity, "Mark": QSerialPort.Parity.MarkParity, "Space": QSerialPort.Parity.SpaceParity}[self.parity_combo.currentText()])
+        self.serial_port.setStopBits({"1": QSerialPort.StopBits.OneStop, "1.5": QSerialPort.StopBits.OneAndHalfStop, "2": QSerialPort.StopBits.TwoStop}[self.stop_bits_combo.currentText()])
+        self.serial_port.setFlowControl(QSerialPort.FlowControl.NoFlowControl)
+
+        if self.serial_port.open(QIODeviceBase.OpenModeFlag.ReadWrite):
+            self.receive_buffer.clear()
+            self.update_connection_ui(True)
+            self.show_notice(f"已打开 {port_name}", "success")
+        else:
+            error_text = self.serial_port.errorString() or "无法打开串口"
+            self.show_notice(f"打开失败：{error_text}", "error")
+
+    def update_connection_ui(self, connected: bool) -> None:
+        self.open_button.setText("关闭串口" if connected else "打开串口")
+        self.port_status.setText("已连接" if connected else "未连接")
+        self.port_status.setStyleSheet(
+            "background: #e7f4ec; color: #32804f; border-radius: 10px; padding: 5px 10px;"
+            if connected else
+            "background: #edf3f6; color: #5c7482; border-radius: 10px; padding: 5px 10px;"
+        )
+        self.port_combo.setEnabled(not connected)
+        self.baud_combo.setEnabled(not connected)
+        self.data_bits_combo.setEnabled(not connected)
+        self.parity_combo.setEnabled(not connected)
+        self.stop_bits_combo.setEnabled(not connected)
+        self._set_open_button_glow(connected)
+
+    def read_serial_data(self) -> None:
+        self.receive_buffer.extend(bytes(self.serial_port.readAll()))
+        while b"\n" in self.receive_buffer:
+            raw_line, _, remaining = self.receive_buffer.partition(b"\n")
+            self.receive_buffer = bytearray(remaining)
+            self.append_received_line(raw_line.rstrip(b"\r"))
+
+    def append_received_line(self, raw_line: bytes) -> None:
+        encoding = self.encoding_combo.currentText()
+        try:
+            text = raw_line.decode(encoding)
+        except UnicodeDecodeError:
+            text = raw_line.decode(encoding, errors="replace")
+        self.append_log_line(text)
+
+    def append_log_line(self, text: str) -> None:
+        if self.filter_checkbox.isChecked():
+            prefix = self.filter_prefix_edit.text().strip()
+            if prefix:
+                normalized_text = text.strip().lower()
+                normalized_prefix = prefix.lower()
+                # 支持两种形式
+                # [spi] message
+                # [00:00:04.595][LCD] message
+                timestamp_removed = re.sub(
+                    r"^\[\d{2}:\d{2}:\d{2}(?:\.\d+)?\]\s*",
+                    "",
+                    normalized_text,
+                )
+                if not timestamp_removed.startswith(normalized_prefix):
+                    return
+        horizontal_position = self.log_output.horizontalScrollBar().value()
+        self.log_output.appendPlainText(text)
+        # 只跟随垂直方向，保留用户当前的水平查看位置。
+        self.log_output.horizontalScrollBar().setValue(horizontal_position)
+        if not self.user_scrolling_paused:
+            self.log_output.verticalScrollBar().setValue(
+                self.log_output.verticalScrollBar().maximum()
+            )
+
+    def update_filter_state(self) -> None:
+        self.filter_prefix_edit.setEnabled(self.filter_checkbox.isChecked())
+
+    def toggle_pause(self) -> None:
+        self.user_scrolling_paused = not self.user_scrolling_paused
+        self.pause_button.setText("恢复滚动" if self.user_scrolling_paused else "暂停滚动")
+        self.show_notice("已暂停自动滚动" if self.user_scrolling_paused else "已恢复自动滚动", "info")
+
+    def send_text(self) -> None:
+        if not self.serial_port.isOpen():
+            self.show_notice("请先打开串口", "warning")
+            return
+        text = self.send_input.text()
+        if not text:
+            return
+        suffix = {"无换行": "", "LF (\\n)": "\n", "CRLF (\\r\\n)": "\r\n"}[self.line_ending_combo.currentText()]
+        payload = (text + suffix).encode(self.encoding_combo.currentText(), errors="replace")
+        written = self.serial_port.write(payload)
+        if written == -1:
+            self.show_notice(f"发送失败：{self.serial_port.errorString()}", "error")
+            return
+        self.show_notice(f"已发送 {written} 字节", "success")
+        self.send_input.clear()
+
+    def choose_save_folder(self) -> None:
+        folder = QFileDialog.getExistingDirectory(self, "选择保存文件夹", self.save_folder_edit.text())
+        if folder:
+            self.save_folder_edit.setText(folder)
+
+    def save_logs(self) -> None:
+        folder = Path(self.save_folder_edit.text().strip()).expanduser()
+        file_name = self.file_name_edit.text().strip()
+        if not folder:
+            self.show_notice("请选择保存文件夹", "warning")
+            return
+        if not file_name:
+            self.show_notice("请输入文件名", "warning")
+            return
+        if Path(file_name).name != file_name:
+            self.show_notice("文件名不能包含文件夹路径", "warning")
+            return
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            target = folder / file_name
+            target.write_text(self.log_output.toPlainText(), encoding="utf-8")
+            self.show_notice(f"已保存到 {target}", "success")
+        except OSError as exc:
+            self.show_notice(f"保存失败：{exc}", "error")
+
+    def handle_serial_error(self, error: QSerialPort.SerialPortError) -> None:
+        if error == QSerialPort.SerialPortError.NoError or self.is_closing:
+            return
+        error_text = self.serial_port.errorString() or "串口发生错误"
+        if error in {
+            QSerialPort.SerialPortError.ResourceError,
+            QSerialPort.SerialPortError.DeviceNotFoundError,
+            QSerialPort.SerialPortError.PermissionError,
+        }:
+            port_name = self.serial_port.portName()
+            self.serial_port.close()
+            self.update_connection_ui(False)
+            self.show_notice(f"串口 {port_name} 已断开：{error_text}", "error")
+        else:
+            self.show_notice(f"串口提示：{error_text}", "warning")
+
+    def show_notice(self, message: str, level: str) -> None:
+        self.statusBar().showMessage(message, 5000)
+        colors = {"success": "#32804f", "warning": "#a66b1f", "error": "#b94a48", "info": "#5c7482"}
+        self.port_status.setStyleSheet(
+            f"background: #edf3f6; color: {colors.get(level, '#5c7482')}; border-radius: 10px; padding: 5px 10px;"
+        )
+        if self.status_opacity is not None:
+            self.status_animation = QPropertyAnimation(self.status_opacity, b"opacity", self)
+            self.status_animation.setDuration(280)
+            self.status_animation.setStartValue(0.45)
+            self.status_animation.setEndValue(1.0)
+            self.status_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+            self.status_animation.start()
+
+    def save_settings(self) -> None:
+        self.settings.setValue("port", self.port_combo.currentText())
+        self.settings.setValue("baud_rate", self.baud_combo.currentText())
+        self.settings.setValue("data_bits", self.data_bits_combo.currentText())
+        self.settings.setValue("parity", self.parity_combo.currentText())
+        self.settings.setValue("stop_bits", self.stop_bits_combo.currentText())
+        self.settings.setValue("encoding", self.encoding_combo.currentText())
+        self.settings.setValue("filter_enabled", self.filter_checkbox.isChecked())
+        self.settings.setValue("filter_prefix", self.filter_prefix_edit.text())
+        self.settings.setValue("save_folder", self.save_folder_edit.text())
+        self.settings.setValue("file_name", self.file_name_edit.text())
+        self.settings.setValue("line_ending", self.line_ending_combo.currentText())
+        self.settings.sync()
+
+    def closeEvent(self, event) -> None:
+        self.save_settings()
+        self.is_closing = True
+        if self.serial_port.isOpen():
+            self.serial_port.close()
+        event.accept()
+
+
+def main() -> int:
+    app = QApplication(sys.argv)
+    app.setApplicationName("串口日志工具")
+    app.setStyle("Fusion")
+    window = SerialLogWindow()
+    window.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
