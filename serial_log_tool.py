@@ -315,6 +315,12 @@ class SerialLogWindow(QMainWindow):
         sidebar_layout.addWidget(self.nav_settings_button)
         sidebar_layout.addWidget(self.nav_save_button)
         sidebar_layout.addWidget(self.nav_hotkey_button)
+        self.nav_buttons = [
+            (self.nav_monitor_button, "串口监视"),
+            (self.nav_settings_button, "参数设置"),
+            (self.nav_save_button, "日志保存"),
+            (self.nav_hotkey_button, "快捷键"),
+        ]
         sidebar_layout.addSpacing(18)
 
         sidebar_tip = QFrame()
@@ -704,6 +710,16 @@ class SerialLogWindow(QMainWindow):
         self.filter_checkbox.toggled.connect(self.update_filter_state)
         self.filter_prefix_edit.textChanged.connect(self.update_filter_state)
         self.window_hotkey_edit.keySequenceChanged.connect(self.update_global_hotkey)
+        for button, name in self.nav_buttons:
+            button.clicked.connect(lambda checked=False, b=button, n=name: self.select_nav(b, n))
+
+    def select_nav(self, selected_button: QPushButton, section_name: str) -> None:
+        for button, _ in self.nav_buttons:
+            button.setObjectName("navButtonActive" if button is selected_button else "navButton")
+            button.style().unpolish(button)
+            button.style().polish(button)
+            button.update()
+        self.statusBar().showMessage(f"当前区域：{section_name}", 1800)
 
     def _load_defaults(self) -> None:
         desktop = Path.home() / "Desktop"
