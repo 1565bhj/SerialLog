@@ -65,15 +65,43 @@ class WindowsHotkeyFilter(QAbstractNativeEventFilter):
                 return True, 0
         return False, 0
 
+    @staticmethod
+    def _qt_key_to_windows_vk(qt_key: int) -> int:
+        # Qt 的功能键值带有 0x01000000 偏移，Windows RegisterHotKey 需要 VK_* 值。
+        if 0x01000030 <= qt_key <= 0x01000047:  # F1-F24
+            return 0x70 + (qt_key - 0x01000030)
+        if 0x30 <= qt_key <= 0x39 or 0x41 <= qt_key <= 0x5A:
+            return qt_key
+        common_keys = {
+            0x20: 0x20,  # Space
+            0x01000004: 0x08,  # Backspace
+            0x01000005: 0x09,  # Tab
+            0x01000012: 0x1B,  # Escape
+            0x01000013: 0x0D,  # Return
+            0x01000014: 0x0D,  # Enter
+            0x01000001: 0x21,  # PageUp
+            0x01000002: 0x22,  # PageDown
+            0x01000010: 0x24,  # Home
+            0x01000011: 0x23,  # End
+            0x01000016: 0x25,  # Left
+            0x01000015: 0x26,  # Up
+            0x01000017: 0x27,  # Right
+            0x01000018: 0x28,  # Down
+            0x01000007: 0x2D,  # Insert
+            0x01000008: 0x2E,  # Delete
+        }
+        return common_keys.get(qt_key, 0)
+
     def register(self, key_sequence: QKeySequence, window_handle: int) -> tuple[bool, str]:
         self.unregister()
         if key_sequence.isEmpty():
             return False, "快捷键不能为空"
         combination = key_sequence[0]
-        key = int(combination.key())
+        qt_key = int(combination.key())
+        key = self._qt_key_to_windows_vk(qt_key)
         modifiers = combination.keyboardModifiers()
         if not key:
-            return False, "快捷键无效"
+            return False, "快捷键中的按键暂不支持"
         modifier_value = 0
         if modifiers & Qt.KeyboardModifier.ControlModifier:
             modifier_value |= self.MOD_CONTROL
