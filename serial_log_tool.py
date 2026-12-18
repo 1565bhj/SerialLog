@@ -39,6 +39,16 @@ from PySide6.QtWidgets import (
 )
 
 
+class KbdLlHookStruct(ctypes.Structure):
+    _fields_ = [
+        ("vkCode", ctypes.wintypes.DWORD),
+        ("scanCode", ctypes.wintypes.DWORD),
+        ("flags", ctypes.wintypes.DWORD),
+        ("time", ctypes.wintypes.DWORD),
+        ("dwExtraInfo", ctypes.c_void_p),
+    ]
+
+
 class WindowsHotkeyFilter(QAbstractNativeEventFilter):
     """Register a global Windows hotkey and emit a callback through Qt's event loop."""
 
@@ -48,6 +58,12 @@ class WindowsHotkeyFilter(QAbstractNativeEventFilter):
     MOD_SHIFT = 0x0004
     MOD_WIN = 0x0008
     HOTKEY_ID = 0x534C
+    WM_APP_HOTKEY = 0x8000 + 0x52
+    WH_KEYBOARD_LL = 13
+    WM_KEYDOWN = 0x0100
+    WM_SYSKEYDOWN = 0x0104
+    WM_KEYUP = 0x0101
+    WM_SYSKEYUP = 0x0105
 
     def __init__(self, callback) -> None:
         super().__init__()
@@ -56,13 +72,20 @@ class WindowsHotkeyFilter(QAbstractNativeEventFilter):
         self.modifiers = 0
         self.key = 0
         self.window_handle = 0
+        self.registration_mode = ""
+        self.hook_handle = None
+        self.hook_proc = ctypes.WINFUNCTYPE(
+            ctypes.c_ssize_t, ctypes.c_int, ctypes.wintypes.WPARAM, ctypes.c_void_p
+        )(self._keyboard_hook_callback)
+        self.hotkey_down = False
 
     def nativeEventFilter(self, event_type, message):
         if event_type in ("windows_generic_MSG", "windows_dispatcher_MSG") and message:
             msg = ctypes.cast(int(message), ctypes.POINTER(ctypes.wintypes.MSG)).contents
-            if msg.message == self.WM_HOTKEY and msg.wParam == self.HOTKEY_ID:
-                self.callback()
-                return True, 0
+            if msg.message in (self.WM_HOTKEY, self.WM_APP_HOTKEY):
+                if msg.wParam == self.HOTKEY_ID:
+                    self.callback()
+                    return True, 0
         return False, 0
 
     @staticmethod
@@ -116,23 +139,90 @@ class WindowsHotkeyFilter(QAbstractNativeEventFilter):
         if sys.platform != "win32":
             return False, "全局快捷键仅支持 Windows"
         user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+        user32.RegisterHotKey.argtypes = [
+            ctypes.wintypes.HWND, ctypes.wintypes.INT, ctypes.wintypes.UINT, ctypes.wintypes.UINT
+        ]
+        user32.RegisterHotKey.restype = ctypes.wintypes.BOOL
+        user32.UnregisterHotKey.argtypes = [ctypes.wintypes.HWND, ctypes.wintypes.INT]
+        user32.UnregisterHotKey.restype = ctypes.wintypes.BOOL
+        user32.SetWindowsHookExW.argtypes = [
+            ctypes.c_int, type(self.hook_proc), ctypes.wintypes.HMODULE, ctypes.wintypes.DWORD
+        ]
+        user32.SetWindowsHookExW.restype = ctypes.wintypes.HHOOK
+        user32.UnhookWindowsHookEx.argtypes = [ctypes.wintypes.HHOOK]
+        user32.UnhookWindowsHookEx.restype = ctypes.wintypes.BOOL
+        user32.PostMessageW.argtypes = [
+            ctypes.wintypes.HWND, ctypes.wintypes.UINT, ctypes.wintypes.WPARAM, ctypes.wintypes.LPARAM
+        ]
+        user32.PostMessageW.restype = ctypes.wintypes.BOOL
+        user32.CallNextHookEx.argtypes = [
+            ctypes.wintypes.HHOOK, ctypes.c_int, ctypes.wintypes.WPARAM, ctypes.c_void_p
+        ]
+        user32.CallNextHookEx.restype = ctypes.c_ssize_t
+        kernel32.GetModuleHandleW.argtypes = [ctypes.wintypes.LPCWSTR]
+        kernel32.GetModuleHandleW.restype = ctypes.wintypes.HMODULE
         if not window_handle:
             return False, "窗口句柄尚未准备好"
-        if not user32.RegisterHotKey(ctypes.wintypes.HWND(window_handle), self.HOTKEY_ID, modifier_value, key):
-            return False, "快捷键注册失败，可能已被其他程序占用"
-        self.registered = True
         self.modifiers = modifier_value
         self.key = key
         self.window_handle = window_handle
+
+        # 统一使用低级键盘钩子。这样 Alt+F2 等可能被系统或其他程序占用的组合，
+        # 也能和普通快捷键使用同一套逻辑。
+        hook = user32.SetWindowsHookExW(
+            self.WH_KEYBOARD_LL,
+            self.hook_proc,
+            kernel32.GetModuleHandleW(None),
+            0,
+        )
+        if not hook:
+            self.window_handle = 0
+            return False, "快捷键注册失败，可能已被其他程序占用"
+        self.hook_handle = hook
+        self.registration_mode = "low_level_hook"
+        self.registered = True
         return True, ""
 
+    def _keyboard_hook_callback(self, n_code, w_param, l_param):
+        if n_code >= 0 and self.registered and self.registration_mode == "low_level_hook":
+            event = ctypes.cast(l_param, ctypes.POINTER(KbdLlHookStruct)).contents
+            if event.vkCode == self.key:
+                if w_param in (self.WM_KEYDOWN, self.WM_SYSKEYDOWN) and not self.hotkey_down:
+                    user32 = ctypes.windll.user32
+                    current_modifiers = 0
+                    if user32.GetAsyncKeyState(0x11) & 0x8000:
+                        current_modifiers |= self.MOD_CONTROL
+                    if user32.GetAsyncKeyState(0x12) & 0x8000:
+                        current_modifiers |= self.MOD_ALT
+                    if user32.GetAsyncKeyState(0x10) & 0x8000:
+                        current_modifiers |= self.MOD_SHIFT
+                    if user32.GetAsyncKeyState(0x5B) & 0x8000 or user32.GetAsyncKeyState(0x5C) & 0x8000:
+                        current_modifiers |= self.MOD_WIN
+                    if current_modifiers & self.modifiers == self.modifiers:
+                        self.hotkey_down = True
+                        # 低级钩子运行在本程序的 Qt 消息线程中，直接切换窗口状态，
+                        # 避免自定义 Windows 消息在 PySide 打包程序中丢失。
+                        self.callback()
+                        return 1
+                elif w_param in (self.WM_KEYUP, self.WM_SYSKEYUP):
+                    self.hotkey_down = False
+        return ctypes.windll.user32.CallNextHookEx(
+            self.hook_handle, n_code, w_param, ctypes.c_void_p(l_param)
+        )
+
     def unregister(self) -> None:
-        if self.registered and sys.platform == "win32":
-            ctypes.windll.user32.UnregisterHotKey(
-                ctypes.wintypes.HWND(self.window_handle), self.HOTKEY_ID
-            )
+        if sys.platform == "win32":
+            user32 = ctypes.windll.user32
+            if self.registration_mode == "register_hotkey" and self.registered:
+                user32.UnregisterHotKey(ctypes.wintypes.HWND(self.window_handle), self.HOTKEY_ID)
+            if self.hook_handle:
+                user32.UnhookWindowsHookEx(self.hook_handle)
         self.registered = False
+        self.registration_mode = ""
+        self.hook_handle = None
         self.window_handle = 0
+        self.hotkey_down = False
 
 
 
@@ -715,6 +805,14 @@ class SerialLogWindow(QMainWindow):
             self.window_hotkey_edit.keySequence().toString(QKeySequence.SequenceFormat.PortableText),
         )
         self.settings.sync()
+
+    def nativeEvent(self, event_type, message):
+        if message:
+            msg = ctypes.cast(int(message), ctypes.POINTER(ctypes.wintypes.MSG)).contents
+            if msg.message == WindowsHotkeyFilter.WM_HOTKEY and msg.wParam == WindowsHotkeyFilter.HOTKEY_ID:
+                self.toggle_window_visibility()
+                return True, 0
+        return super().nativeEvent(event_type, message)
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
