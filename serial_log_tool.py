@@ -407,10 +407,7 @@ class SerialLogWindow(QMainWindow):
         hotkey_layout.setContentsMargins(12, 18, 12, 12)
         hotkey_label = QLabel("全局显示 / 最小化")
         hotkey_label.setObjectName("mutedText")
-        self.hotkey_value = QLabel("Ctrl + Alt + S")
-        self.hotkey_value.setObjectName("hotkeyValue")
         hotkey_layout.addWidget(hotkey_label)
-        hotkey_layout.addWidget(self.hotkey_value)
         hotkey_layout.addWidget(self.window_hotkey_edit)
         self._add_shadow(hotkey_group, blur_radius=18, y_offset=4, alpha=20)
         hotkey_group.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
@@ -639,7 +636,6 @@ class SerialLogWindow(QMainWindow):
             #sectionTitle { font-size: 15px; font-weight: 900; color: #365f73; }
             #mutedText { color: #94a7b0; font-size: 11px; }
             #logOutput { background: #fcfeff; color: #294354; border: 1px solid #d3e4eb; border-radius: 11px; padding: 8px; selection-background-color: #c7e9f4; selection-color: #1f475b; }
-            #hotkeyValue { color: #7d70b6; background: #f3effd; border: 1px solid #e2dafa; border-radius: 8px; padding: 7px 9px; font-weight: 800; }
             QCheckBox { spacing: 6px; color: #557586; }
             QCheckBox::indicator { width: 15px; height: 15px; border-radius: 4px; border: 1px solid #b3cfda; background: #ffffff; }
             QCheckBox::indicator:checked { background: #74c9d7; border-color: #55aabb; }
@@ -696,8 +692,6 @@ class SerialLogWindow(QMainWindow):
             if hasattr(self, "top_hotkey_hint"):
                 native_hotkey = key_sequence.toString(QKeySequence.SequenceFormat.NativeText) or "未设置"
                 self.top_hotkey_hint.setText(f"快捷键  {native_hotkey}")
-                if hasattr(self, "hotkey_value"):
-                    self.hotkey_value.setText(native_hotkey)
             self.statusBar().showMessage(
                 f"显示/最小化快捷键：{key_sequence.toString(QKeySequence.SequenceFormat.NativeText)}",
                 3000,
