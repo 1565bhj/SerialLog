@@ -270,41 +270,150 @@ class SerialLogWindow(QMainWindow):
         central = QWidget()
         central.setObjectName("centralWidget")
         self.setCentralWidget(central)
-        root = QVBoxLayout(central)
-        root.setContentsMargins(22, 18, 22, 14)
-        root.setSpacing(14)
+        shell = QHBoxLayout(central)
+        shell.setContentsMargins(14, 14, 14, 12)
+        shell.setSpacing(14)
 
-        hero_card = QFrame()
-        hero_card.setObjectName("heroCard")
-        self.hero_glow = QGraphicsDropShadowEffect(hero_card)
-        self.hero_glow.setBlurRadius(28)
-        self.hero_glow.setOffset(0, 6)
-        self.hero_glow.setColor(QColor(116, 184, 220, 75))
-        hero_card.setGraphicsEffect(self.hero_glow)
-        title_row = QHBoxLayout(hero_card)
-        title_row.setContentsMargins(20, 16, 20, 16)
-        title = QLabel("串口日志工具")
-        title.setObjectName("titleLabel")
-        subtitle = QLabel("接收  ·  过滤  ·  发送  ·  保存")
-        subtitle.setObjectName("subtitleLabel")
-        title_row.addWidget(title)
-        title_row.addSpacing(18)
-        title_row.addWidget(subtitle)
-        title_row.addStretch()
-        live_hint = QLabel("LIVE SERIAL")
+        sidebar = QFrame()
+        sidebar.setObjectName("sidebar")
+        sidebar.setFixedWidth(214)
+        sidebar_layout = QVBoxLayout(sidebar)
+        sidebar_layout.setContentsMargins(14, 16, 14, 14)
+        sidebar_layout.setSpacing(8)
+
+        brand_row = QHBoxLayout()
+        brand_mark = QLabel("S")
+        brand_mark.setObjectName("brandMark")
+        brand_name = QLabel("SerialLog")
+        brand_name.setObjectName("brandName")
+        brand_row.addWidget(brand_mark)
+        brand_row.addWidget(brand_name)
+        brand_row.addStretch()
+        sidebar_layout.addLayout(brand_row)
+
+        brand_subtitle = QLabel("串口日志工作台")
+        brand_subtitle.setObjectName("brandSubtitle")
+        sidebar_layout.addWidget(brand_subtitle)
+        sidebar_layout.addSpacing(18)
+
+        nav_title = QLabel("工作空间")
+        nav_title.setObjectName("navTitle")
+        sidebar_layout.addWidget(nav_title)
+
+        def make_nav_button(text: str, active: bool = False) -> QPushButton:
+            button = QPushButton(text)
+            button.setObjectName("navButtonActive" if active else "navButton")
+            button.setCheckable(False)
+            button.setMinimumHeight(38)
+            return button
+
+        self.nav_monitor_button = make_nav_button("  ◉  串口监视", True)
+        self.nav_settings_button = make_nav_button("  ⚙  参数设置")
+        self.nav_save_button = make_nav_button("  ▣  日志保存")
+        self.nav_hotkey_button = make_nav_button("  ⌨  快捷键")
+        sidebar_layout.addWidget(self.nav_monitor_button)
+        sidebar_layout.addWidget(self.nav_settings_button)
+        sidebar_layout.addWidget(self.nav_save_button)
+        sidebar_layout.addWidget(self.nav_hotkey_button)
+        sidebar_layout.addSpacing(18)
+
+        sidebar_tip = QFrame()
+        sidebar_tip.setObjectName("sidebarTip")
+        tip_layout = QVBoxLayout(sidebar_tip)
+        tip_layout.setContentsMargins(12, 12, 12, 12)
+        tip_title = QLabel("实时串口")
+        tip_title.setObjectName("tipTitle")
+        tip_text = QLabel("接收、过滤、发送和保存日志，都集中在一个工作区。")
+        tip_text.setObjectName("tipText")
+        tip_text.setWordWrap(True)
+        tip_layout.addWidget(tip_title)
+        tip_layout.addWidget(tip_text)
+        sidebar_layout.addWidget(sidebar_tip)
+        sidebar_layout.addStretch()
+
+        version = QLabel("SerialLog  ·  Windows")
+        version.setObjectName("versionLabel")
+        sidebar_layout.addWidget(version)
+        shell.addWidget(sidebar)
+
+        workspace = QWidget()
+        workspace.setObjectName("workspace")
+        root = QVBoxLayout(workspace)
+        root.setContentsMargins(6, 4, 8, 0)
+        root.setSpacing(12)
+        shell.addWidget(workspace, 1)
+
+        topbar = QFrame()
+        topbar.setObjectName("topbar")
+        top_layout = QHBoxLayout(topbar)
+        top_layout.setContentsMargins(16, 10, 16, 10)
+        breadcrumb = QLabel("工作空间  /  串口监视")
+        breadcrumb.setObjectName("breadcrumb")
+        top_layout.addWidget(breadcrumb)
+        top_layout.addStretch()
+        top_status = QLabel("● 本地运行")
+        top_status.setObjectName("topStatus")
+        top_layout.addWidget(top_status)
+        self.top_hotkey_hint = QLabel("快捷键  Ctrl+Alt+S")
+        self.top_hotkey_hint.setObjectName("topHint")
+        top_layout.addWidget(self.top_hotkey_hint)
+        root.addWidget(topbar)
+
+        welcome_row = QHBoxLayout()
+        welcome_text = QVBoxLayout()
+        welcome_title = QLabel("串口日志监视")
+        welcome_title.setObjectName("titleLabel")
+        welcome_subtitle = QLabel("连接设备，实时查看并管理串口输出")
+        welcome_subtitle.setObjectName("subtitleLabel")
+        welcome_text.addWidget(welcome_title)
+        welcome_text.addWidget(welcome_subtitle)
+        welcome_row.addLayout(welcome_text)
+        welcome_row.addStretch()
+        live_hint = QLabel("● LIVE SERIAL")
         live_hint.setObjectName("liveHint")
-        title_row.addWidget(live_hint)
-        root.addWidget(hero_card)
+        welcome_row.addWidget(live_hint, 0, Qt.AlignmentFlag.AlignBottom)
+        root.addLayout(welcome_row)
+
+        stats_row = QHBoxLayout()
+        stats_row.setSpacing(10)
+        for title_text, value_text, object_name in (
+            ("连接状态", "未连接", "statValueNeutral"),
+            ("显示日志", "0", "statValueBlue"),
+            ("当前编码", "UTF-8", "statValuePurple"),
+            ("保存位置", "桌面 / log.txt", "statValueGreen"),
+        ):
+            card = QFrame()
+            card.setObjectName("statCard")
+            card_layout = QVBoxLayout(card)
+            card_layout.setContentsMargins(14, 11, 14, 11)
+            card_layout.setSpacing(3)
+            label = QLabel(title_text)
+            label.setObjectName("statLabel")
+            value = QLabel(value_text)
+            value.setObjectName(object_name)
+            if title_text == "连接状态":
+                self.connection_stat_value = value
+            elif title_text == "显示日志":
+                self.log_stat_value = value
+            elif title_text == "当前编码":
+                self.encoding_stat_value = value
+            else:
+                self.save_stat_value = value
+            card_layout.addWidget(label)
+            card_layout.addWidget(value)
+            stats_row.addWidget(card, 1)
+            self._add_shadow(card, blur_radius=16, y_offset=3, alpha=18)
+        root.addLayout(stats_row)
 
         settings_card = QFrame()
         settings_card.setObjectName("card")
         settings_layout = QGridLayout(settings_card)
         settings_layout.setContentsMargins(16, 14, 16, 14)
-        settings_layout.setHorizontalSpacing(12)
-        settings_layout.setVerticalSpacing(10)
+        settings_layout.setHorizontalSpacing(9)
+        settings_layout.setVerticalSpacing(9)
 
         self.port_combo = QComboBox()
-        self.port_combo.setMinimumWidth(150)
+        self.port_combo.setMinimumWidth(130)
         self.refresh_ports_button = QPushButton("刷新")
         self.refresh_ports_button.setObjectName("secondaryButton")
         self.refresh_ports_button.setToolTip("立即刷新可用串口")
@@ -336,7 +445,7 @@ class SerialLogWindow(QMainWindow):
         self.encoding_combo.setCurrentText("utf-8")
         self.window_hotkey_edit = QKeySequenceEdit()
         self.window_hotkey_edit.setToolTip("设置全局快捷键，在程序最小化或后台运行时也可以显示/最小化窗口")
-        self.window_hotkey_edit.setMaximumWidth(180)
+        self.window_hotkey_edit.setMaximumWidth(155)
 
         def make_setting_pair(label_text: str, control: QWidget) -> QWidget:
             pair = QWidget()
@@ -344,32 +453,27 @@ class SerialLogWindow(QMainWindow):
             pair_layout.setContentsMargins(0, 0, 0, 0)
             pair_layout.setSpacing(5)
             label = QLabel(label_text)
+            label.setObjectName("settingLabel")
             label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
             pair_layout.addWidget(label)
             pair_layout.addWidget(control)
             return pair
 
-        port_pair = make_setting_pair("串口", self.port_combo)
-        baud_pair = make_setting_pair("波特率", self.baud_combo)
-        data_pair = make_setting_pair("数据位", self.data_bits_combo)
-        parity_pair = make_setting_pair("校验位", self.parity_combo)
-        stop_pair = make_setting_pair("停止位", self.stop_bits_combo)
-        encoding_pair = make_setting_pair("编码", self.encoding_combo)
-        hotkey_pair = make_setting_pair("快捷键", self.window_hotkey_edit)
-
-        settings_layout.setHorizontalSpacing(8)
-        settings_layout.addWidget(port_pair, 0, 0, 1, 2)
-        settings_layout.addWidget(self.refresh_ports_button, 0, 2)
-        settings_layout.addWidget(baud_pair, 0, 3, 1, 2)
-        settings_layout.addWidget(data_pair, 0, 5, 1, 2)
-        settings_layout.addWidget(self.open_button, 0, 7)
-        settings_layout.addWidget(self.port_status, 0, 8)
-        settings_layout.addWidget(parity_pair, 1, 0, 1, 2)
-        settings_layout.addWidget(stop_pair, 1, 2, 1, 2)
-        settings_layout.addWidget(encoding_pair, 1, 4, 1, 2)
-        settings_layout.addWidget(hotkey_pair, 1, 6, 1, 3)
+        settings_title = QLabel("连接参数")
+        settings_title.setObjectName("cardTitle")
+        settings_layout.addWidget(settings_title, 0, 0, 1, 2)
+        settings_layout.addWidget(make_setting_pair("串口", self.port_combo), 1, 0)
+        settings_layout.addWidget(self.refresh_ports_button, 1, 1)
+        settings_layout.addWidget(make_setting_pair("波特率", self.baud_combo), 1, 2)
+        settings_layout.addWidget(make_setting_pair("数据位", self.data_bits_combo), 1, 3)
+        settings_layout.addWidget(make_setting_pair("校验位", self.parity_combo), 1, 4)
+        settings_layout.addWidget(make_setting_pair("停止位", self.stop_bits_combo), 1, 5)
+        settings_layout.addWidget(make_setting_pair("编码", self.encoding_combo), 1, 6)
+        settings_layout.addWidget(self.open_button, 1, 7)
+        settings_layout.addWidget(self.port_status, 1, 8)
+        settings_layout.addWidget(make_setting_pair("快捷键", self.window_hotkey_edit), 2, 0, 1, 3)
         settings_layout.setColumnStretch(8, 1)
-        self._add_shadow(settings_card, blur_radius=22, y_offset=5, alpha=28)
+        self._add_shadow(settings_card, blur_radius=22, y_offset=5, alpha=25)
         root.addWidget(settings_card)
 
         content_splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -381,19 +485,21 @@ class SerialLogWindow(QMainWindow):
         log_layout = QVBoxLayout(log_card)
         log_layout.setContentsMargins(16, 14, 16, 14)
         log_layout.setSpacing(10)
-
         filter_row = QHBoxLayout()
         filter_title = QLabel("接收日志")
         filter_title.setObjectName("sectionTitle")
-        self.filter_checkbox = QCheckBox("启用前缀过滤")
+        filter_hint = QLabel("按换行实时显示")
+        filter_hint.setObjectName("mutedText")
+        self.filter_checkbox = QCheckBox("前缀过滤")
         self.filter_prefix_edit = QLineEdit()
         self.filter_prefix_edit.setPlaceholderText("例如 [spi]")
-        self.filter_prefix_edit.setMaximumWidth(170)
+        self.filter_prefix_edit.setMaximumWidth(160)
         self.clear_button = QPushButton("清空")
         self.clear_button.setObjectName("secondaryButton")
         self.pause_button = QPushButton("暂停滚动")
         self.pause_button.setObjectName("secondaryButton")
         filter_row.addWidget(filter_title)
+        filter_row.addWidget(filter_hint)
         filter_row.addStretch()
         filter_row.addWidget(self.filter_checkbox)
         filter_row.addWidget(self.filter_prefix_edit)
@@ -423,15 +529,14 @@ class SerialLogWindow(QMainWindow):
         send_row.addWidget(self.send_button)
         send_layout.addLayout(send_row)
         log_layout.addWidget(send_group)
-        self._add_shadow(send_group, blur_radius=18, y_offset=4, alpha=22)
-        self._add_shadow(log_card, blur_radius=22, y_offset=5, alpha=28)
+        self._add_shadow(send_group, blur_radius=18, y_offset=4, alpha=20)
+        self._add_shadow(log_card, blur_radius=22, y_offset=5, alpha=25)
         content_splitter.addWidget(log_card)
 
         right_panel = QWidget()
         right_layout = QVBoxLayout(right_panel)
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(12)
-
         save_group = QGroupBox("保存日志")
         save_layout = QFormLayout(save_group)
         save_layout.setContentsMargins(14, 18, 14, 14)
@@ -449,29 +554,37 @@ class SerialLogWindow(QMainWindow):
         self.save_button = QPushButton("保存当前显示日志")
         self.save_button.setObjectName("primaryButton")
         save_layout.addRow("", self.save_button)
-        self._add_shadow(save_group, blur_radius=18, y_offset=4, alpha=22)
+        self._add_shadow(save_group, blur_radius=18, y_offset=4, alpha=20)
         right_layout.addWidget(save_group)
+
+        hotkey_group = QGroupBox("快捷键")
+        hotkey_layout = QVBoxLayout(hotkey_group)
+        hotkey_layout.setContentsMargins(14, 18, 14, 14)
+        hotkey_label = QLabel("全局显示 / 最小化")
+        hotkey_label.setObjectName("mutedText")
+        self.hotkey_value = QLabel("Ctrl + Alt + S")
+        self.hotkey_value.setObjectName("hotkeyValue")
+        hotkey_layout.addWidget(hotkey_label)
+        hotkey_layout.addWidget(self.hotkey_value)
+        hotkey_layout.addWidget(QLabel("可在上方连接参数中重新录入快捷键。"))
+        self._add_shadow(hotkey_group, blur_radius=18, y_offset=4, alpha=20)
+        right_layout.addWidget(hotkey_group)
 
         help_group = QGroupBox("使用提示")
         help_layout = QVBoxLayout(help_group)
         help_layout.setContentsMargins(14, 18, 14, 14)
-        hints = [
-            "日志按换行逐条显示。",
-            "过滤匹配不区分英文字母大小写。",
-            "保存操作会覆盖同名文件。",
-            "暂停滚动只暂停界面自动跟随，接收仍会继续。",
-        ]
+        hints = ["日志按换行逐条显示。", "过滤匹配不区分英文字母大小写。", "保存操作会覆盖同名文件。", "暂停滚动只暂停界面跟随，接收仍会继续。"]
         for hint in hints:
-            label = QLabel(f"• {hint}")
+            label = QLabel(f"•  {hint}")
             label.setWordWrap(True)
             help_layout.addWidget(label)
         help_layout.addStretch()
-        self._add_shadow(help_group, blur_radius=18, y_offset=4, alpha=22)
+        self._add_shadow(help_group, blur_radius=18, y_offset=4, alpha=20)
         right_layout.addWidget(help_group, 1)
         content_splitter.addWidget(right_panel)
         content_splitter.setStretchFactor(0, 4)
         content_splitter.setStretchFactor(1, 1)
-        content_splitter.setSizes([800, 280])
+        content_splitter.setSizes([810, 280])
 
         self.setStatusBar(QStatusBar())
         self.statusBar().showMessage("就绪")
@@ -516,43 +629,71 @@ class SerialLogWindow(QMainWindow):
         self.setStyleSheet(
             """
             QWidget { color: #294354; font-size: 13px; }
-            QMainWindow { background: #eaf3f8; }
-            #centralWidget { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1, stop: 0 #f7fbfd, stop: 0.42 #eaf5fa, stop: 1 #eef0fb); }
-            #heroCard { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0, stop: 0 #ffffff, stop: 0.52 #f4fcff, stop: 1 #f8f4ff); border: 1px solid #ffffff; border-radius: 18px; }
-            #titleLabel { color: #24495d; font-size: 26px; font-weight: 800; }
-            #subtitleLabel { color: #7293a3; font-size: 13px; }
-            #liveHint { color: #278c78; font-size: 11px; font-weight: 800; letter-spacing: 2px; padding: 6px 10px; border: 1px solid #a4ddce; border-radius: 8px; background: #e2faf3; }
-            #card, QGroupBox { background: #ffffff; border: 1px solid #ffffff; border-radius: 15px; }
-            QGroupBox { margin-top: 8px; padding-top: 8px; font-weight: 700; color: #4b7183; }
-            QGroupBox::title { subcontrol-origin: margin; left: 14px; padding: 0 7px; color: #5d8294; background: #eff7fa; }
-            QComboBox, QLineEdit, QSpinBox { background: #ffffff; color: #294354; border: 1px solid #cfe0e8; border-radius: 8px; padding: 7px 9px; min-height: 18px; }
-            QComboBox:hover, QLineEdit:hover, QSpinBox:hover { border: 1px solid #94cbe0; background: #ffffff; }
-            QComboBox:focus, QLineEdit:focus, QSpinBox:focus { border: 1px solid #76bad8; background: #ffffff; }
+            QMainWindow { background: #edf4f8; }
+            #centralWidget { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1, stop: 0 #f7fbfd, stop: 0.48 #edf6fa, stop: 1 #f0eff9); }
+            #sidebar { background: #ffffff; border: 1px solid #e3edf1; border-radius: 18px; }
+            #brandMark { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1, stop: 0 #65c7de, stop: 1 #9b8fdf); color: white; border-radius: 11px; min-width: 32px; max-width: 32px; min-height: 32px; max-height: 32px; font-size: 18px; font-weight: 900; qproperty-alignment: AlignCenter; }
+            #brandName { color: #263f50; font-size: 18px; font-weight: 900; }
+            #brandSubtitle { color: #91a6b1; font-size: 11px; padding-left: 2px; }
+            #navTitle { color: #a1b0b8; font-size: 11px; font-weight: 700; padding-left: 10px; }
+            #navButton, #navButtonActive { text-align: left; border-radius: 10px; padding: 8px 10px; color: #6b8490; background: transparent; border: 1px solid transparent; font-weight: 600; }
+            #navButton:hover { background: #f1f7fa; color: #376276; }
+            #navButtonActive { background: #eaf7fb; color: #277b9b; border: 1px solid #d5eef4; font-weight: 800; }
+            #sidebarTip { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1, stop: 0 #effafe, stop: 1 #f4f0ff); border: 1px solid #e2edf3; border-radius: 13px; }
+            #tipTitle { color: #3c7488; font-weight: 800; }
+            #tipText { color: #78939f; font-size: 11px; line-height: 1.35; }
+            #versionLabel { color: #b0bdc4; font-size: 10px; padding-left: 4px; }
+            #workspace { background: transparent; }
+            #topbar { background: rgba(255,255,255,0.82); border: 1px solid #e7eff2; border-radius: 12px; }
+            #breadcrumb { color: #78929e; font-size: 12px; }
+            #topStatus { color: #3b9a7d; background: #edf9f4; border: 1px solid #ccebdd; border-radius: 8px; padding: 5px 9px; font-size: 11px; font-weight: 700; }
+            #topHint { color: #879ba5; font-size: 11px; padding-left: 6px; }
+            #titleLabel { color: #24495d; font-size: 25px; font-weight: 900; }
+            #subtitleLabel { color: #7895a2; font-size: 13px; }
+            #liveHint { color: #278c78; font-size: 11px; font-weight: 800; letter-spacing: 1px; padding: 6px 10px; border: 1px solid #a4ddce; border-radius: 8px; background: #e2faf3; }
+            #statCard { background: rgba(255,255,255,0.92); border: 1px solid #e2edf1; border-radius: 13px; }
+            #statLabel { color: #8aa0aa; font-size: 11px; }
+            #statValueNeutral, #statValueBlue, #statValuePurple, #statValueGreen { font-size: 18px; font-weight: 900; }
+            #statValueNeutral { color: #5f7884; }
+            #statValueBlue { color: #398db0; }
+            #statValuePurple { color: #8374b9; }
+            #statValueGreen { color: #4c9a7f; }
+            #card, QGroupBox { background: rgba(255,255,255,0.96); border: 1px solid #e1ebef; border-radius: 15px; }
+            QGroupBox { margin-top: 8px; padding-top: 8px; font-weight: 800; color: #4b7183; }
+            QGroupBox::title { subcontrol-origin: margin; left: 14px; padding: 0 7px; color: #5d8294; background: #f1f8fa; }
+            #cardTitle { color: #3c687a; font-size: 14px; font-weight: 900; }
+            #settingLabel { color: #6d8995; font-size: 12px; font-weight: 600; }
+            QComboBox, QLineEdit, QSpinBox, QKeySequenceEdit { background: #ffffff; color: #294354; border: 1px solid #cfdee5; border-radius: 8px; padding: 6px 8px; min-height: 18px; }
+            QComboBox:hover, QLineEdit:hover, QSpinBox:hover, QKeySequenceEdit:hover { border: 1px solid #94cbe0; background: #ffffff; }
+            QComboBox:focus, QLineEdit:focus, QSpinBox:focus, QKeySequenceEdit:focus { border: 1px solid #76bad8; background: #ffffff; }
             QComboBox QAbstractItemView { background: #ffffff; color: #294354; selection-background-color: #d7f0fa; border: 1px solid #a9d1e1; }
-            QPushButton { border: 0; border-radius: 9px; padding: 8px 14px; min-height: 18px; font-weight: 600; }
-            QPushButton:pressed { padding-top: 10px; padding-bottom: 6px; }
-            #primaryButton { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1, stop: 0 #71c7e5, stop: 0.5 #7aa6e8, stop: 1 #b49de2); color: white; font-weight: 800; border: 1px solid #ffffff; }
-            #primaryButton:hover { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1, stop: 0 #83d6ee, stop: 0.5 #8eb7f3, stop: 1 #c4aceb); }
+            QPushButton { border: 0; border-radius: 9px; padding: 7px 13px; min-height: 18px; font-weight: 700; }
+            QPushButton:pressed { padding-top: 9px; padding-bottom: 5px; }
+            #primaryButton { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1, stop: 0 #69c3df, stop: 0.52 #7fa9e6, stop: 1 #ad98dc); color: white; font-weight: 800; border: 1px solid #ffffff; }
+            #primaryButton:hover { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1, stop: 0 #7bd2e8, stop: 0.52 #91b9ef, stop: 1 #bda9e6); }
             #primaryButton:disabled { background: #c9d8df; color: #718895; border-color: #e4edf0; }
             #secondaryButton { background: #eef7fa; color: #557586; border: 1px solid #d2e4eb; }
             #secondaryButton:hover { background: #dcf0f7; color: #315d70; border-color: #a9d0df; }
             #statusPill { background: #edf8fb; color: #5c8b9d; border: 1px solid #c4e1e9; border-radius: 10px; padding: 5px 10px; font-weight: 700; }
-            #sectionTitle { font-size: 15px; font-weight: 800; color: #365f73; }
+            #sectionTitle { font-size: 15px; font-weight: 900; color: #365f73; }
+            #mutedText { color: #94a7b0; font-size: 11px; }
             #logOutput { background: #fcfeff; color: #294354; border: 1px solid #d3e4eb; border-radius: 11px; padding: 8px; selection-background-color: #c7e9f4; selection-color: #1f475b; }
+            #hotkeyValue { color: #7d70b6; background: #f3effd; border: 1px solid #e2dafa; border-radius: 8px; padding: 7px 9px; font-weight: 800; }
             QCheckBox { spacing: 6px; color: #557586; }
             QCheckBox::indicator { width: 15px; height: 15px; border-radius: 4px; border: 1px solid #b3cfda; background: #ffffff; }
             QCheckBox::indicator:checked { background: #74c9d7; border-color: #55aabb; }
-            QStatusBar { color: #7594a2; background: #ffffff; border-top: 1px solid #cde0e8; }
+            QStatusBar { color: #7594a2; background: #ffffff; border-top: 1px solid #dce8ed; }
             QScrollBar:vertical { background: #e5f1f6; width: 11px; margin: 2px; border-radius: 5px; }
             QScrollBar::handle:vertical { background: #b3d6e2; border-radius: 5px; min-height: 24px; }
             QScrollBar::handle:vertical:hover { background: #82bfd2; }
+            QSplitter::handle { background: #e5eef2; width: 8px; }
             """
         )
 
     def _connect_signals(self) -> None:
         self.refresh_ports_button.clicked.connect(self.refresh_ports)
         self.open_button.clicked.connect(self.toggle_serial)
-        self.clear_button.clicked.connect(self.log_output.clear)
+        self.clear_button.clicked.connect(self.clear_log_output)
         self.pause_button.clicked.connect(self.toggle_pause)
         self.send_button.clicked.connect(self.send_text)
         self.send_input.returnPressed.connect(self.send_text)
@@ -580,6 +721,8 @@ class SerialLogWindow(QMainWindow):
         self.filter_prefix_edit.setEnabled(self.filter_checkbox.isChecked())
         self.save_folder_edit.setText(self.settings.value("save_folder", str(desktop), type=str))
         self.file_name_edit.setText(self.settings.value("file_name", "log.txt", type=str))
+        if hasattr(self, "save_stat_value"):
+            self.save_stat_value.setText(f"{Path(self.save_folder_edit.text()).name} / {self.file_name_edit.text()}")
         self.line_ending_combo.setCurrentText(self.settings.value("line_ending", "无换行", type=str))
         saved_hotkey = self.settings.value("window_hotkey", "Ctrl+Alt+S", type=str)
         self.window_hotkey_edit.setKeySequence(QKeySequence.fromString(saved_hotkey))
@@ -589,6 +732,11 @@ class SerialLogWindow(QMainWindow):
         success, error = self.hotkey_filter.register(key_sequence, int(self.winId()))
         if success:
             self.settings.setValue("window_hotkey", key_sequence.toString(QKeySequence.SequenceFormat.PortableText))
+            if hasattr(self, "top_hotkey_hint"):
+                native_hotkey = key_sequence.toString(QKeySequence.SequenceFormat.NativeText) or "未设置"
+                self.top_hotkey_hint.setText(f"快捷键  {native_hotkey}")
+                if hasattr(self, "hotkey_value"):
+                    self.hotkey_value.setText(native_hotkey)
             self.statusBar().showMessage(
                 f"显示/最小化快捷键：{key_sequence.toString(QKeySequence.SequenceFormat.NativeText)}",
                 3000,
@@ -657,6 +805,8 @@ class SerialLogWindow(QMainWindow):
     def update_connection_ui(self, connected: bool) -> None:
         self.open_button.setText("关闭串口" if connected else "打开串口")
         self.port_status.setText("已连接" if connected else "未连接")
+        if hasattr(self, "connection_stat_value"):
+            self.connection_stat_value.setText("已连接" if connected else "未连接")
         self.port_status.setStyleSheet(
             "background: #e7f4ec; color: #32804f; border-radius: 10px; padding: 5px 10px;"
             if connected else
@@ -668,6 +818,8 @@ class SerialLogWindow(QMainWindow):
         self.parity_combo.setEnabled(not connected)
         self.stop_bits_combo.setEnabled(not connected)
         self._set_open_button_glow(connected)
+        if hasattr(self, "encoding_stat_value"):
+            self.encoding_stat_value.setText(self.encoding_combo.currentText().upper())
 
     def read_serial_data(self) -> None:
         self.receive_buffer.extend(bytes(self.serial_port.readAll()))
@@ -702,6 +854,8 @@ class SerialLogWindow(QMainWindow):
                     return
         horizontal_position = self.log_output.horizontalScrollBar().value()
         self.log_output.appendPlainText(text)
+        if hasattr(self, "log_stat_value"):
+            self.log_stat_value.setText(f"{self.log_output.blockCount():,}")
         # 只跟随垂直方向，保留用户当前的水平查看位置。
         self.log_output.horizontalScrollBar().setValue(horizontal_position)
         if not self.user_scrolling_paused:
@@ -711,6 +865,11 @@ class SerialLogWindow(QMainWindow):
 
     def update_filter_state(self) -> None:
         self.filter_prefix_edit.setEnabled(self.filter_checkbox.isChecked())
+
+    def clear_log_output(self) -> None:
+        self.log_output.clear()
+        if hasattr(self, "log_stat_value"):
+            self.log_stat_value.setText("0")
 
     def toggle_pause(self) -> None:
         self.user_scrolling_paused = not self.user_scrolling_paused
@@ -737,6 +896,8 @@ class SerialLogWindow(QMainWindow):
         folder = QFileDialog.getExistingDirectory(self, "选择保存文件夹", self.save_folder_edit.text())
         if folder:
             self.save_folder_edit.setText(folder)
+            if hasattr(self, "save_stat_value"):
+                self.save_stat_value.setText(f"{Path(folder).name} / {self.file_name_edit.text()}")
 
     def save_logs(self) -> None:
         folder = Path(self.save_folder_edit.text().strip()).expanduser()
@@ -753,6 +914,8 @@ class SerialLogWindow(QMainWindow):
         try:
             folder.mkdir(parents=True, exist_ok=True)
             target = folder / file_name
+            if hasattr(self, "save_stat_value"):
+                self.save_stat_value.setText(f"{folder.name} / {file_name}")
             target.write_text(self.log_output.toPlainText(), encoding="utf-8")
             self.show_notice(f"已保存到 {target}", "success")
         except OSError as exc:
