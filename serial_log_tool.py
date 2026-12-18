@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QAbstractNativeEventFilter, QEasingCurve, QIODeviceBase, QKeyCombination, QPropertyAnimation, QRegularExpression, QSettings, QTimer, Qt, Signal
+from PySide6.QtCore import QAbstractNativeEventFilter, QEasingCurve, QIODeviceBase, QPropertyAnimation, QRegularExpression, QSettings, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QKeySequence, QTextCursor
 from PySide6.QtSerialPort import QSerialPort, QSerialPortInfo
 from PySide6.QtWidgets import (
@@ -55,16 +55,17 @@ class WindowsHotkeyFilter(QAbstractNativeEventFilter):
         self.registered = False
         self.modifiers = 0
         self.key = 0
+        self.window_handle = 0
 
     def nativeEventFilter(self, event_type, message):
-        if event_type == "windows_generic_MSG" and message:
+        if event_type in ("windows_generic_MSG", "windows_dispatcher_MSG") and message:
             msg = ctypes.cast(int(message), ctypes.POINTER(ctypes.wintypes.MSG)).contents
             if msg.message == self.WM_HOTKEY and msg.wParam == self.HOTKEY_ID:
                 self.callback()
                 return True, 0
         return False, 0
 
-    def register(self, key_sequence: QKeySequence) -> tuple[bool, str]:
+    def register(self, key_sequence: QKeySequence, window_handle: int) -> tuple[bool, str]:
         self.unregister()
         if key_sequence.isEmpty():
             return False, "快捷键不能为空"
@@ -87,17 +88,23 @@ class WindowsHotkeyFilter(QAbstractNativeEventFilter):
         if sys.platform != "win32":
             return False, "全局快捷键仅支持 Windows"
         user32 = ctypes.windll.user32
-        if not user32.RegisterHotKey(None, self.HOTKEY_ID, modifier_value, key):
+        if not window_handle:
+            return False, "窗口句柄尚未准备好"
+        if not user32.RegisterHotKey(ctypes.wintypes.HWND(window_handle), self.HOTKEY_ID, modifier_value, key):
             return False, "快捷键注册失败，可能已被其他程序占用"
         self.registered = True
         self.modifiers = modifier_value
         self.key = key
+        self.window_handle = window_handle
         return True, ""
 
     def unregister(self) -> None:
         if self.registered and sys.platform == "win32":
-            ctypes.windll.user32.UnregisterHotKey(None, self.HOTKEY_ID)
+            ctypes.windll.user32.UnregisterHotKey(
+                ctypes.wintypes.HWND(self.window_handle), self.HOTKEY_ID
+            )
         self.registered = False
+        self.window_handle = 0
 
 
 
@@ -461,7 +468,7 @@ class SerialLogWindow(QMainWindow):
         self.update_global_hotkey(self.window_hotkey_edit.keySequence())
 
     def update_global_hotkey(self, key_sequence: QKeySequence) -> None:
-        success, error = self.hotkey_filter.register(key_sequence)
+        success, error = self.hotkey_filter.register(key_sequence, int(self.winId()))
         if success:
             self.settings.setValue("window_hotkey", key_sequence.toString(QKeySequence.SequenceFormat.PortableText))
             self.statusBar().showMessage(
@@ -680,6 +687,11 @@ class SerialLogWindow(QMainWindow):
             self.window_hotkey_edit.keySequence().toString(QKeySequence.SequenceFormat.PortableText),
         )
         self.settings.sync()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if not self.hotkey_filter.registered:
+            self.update_global_hotkey(self.window_hotkey_edit.keySequence())
 
     def closeEvent(self, event) -> None:
         self.save_settings()
