@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import ctypes
+import ctypes.wintypes
 import re
 import sys
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QEasingCurve, QIODeviceBase, QPropertyAnimation, QRegularExpression, QSettings, QTimer, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QTextCursor
+from PySide6.QtCore import QAbstractNativeEventFilter, QEasingCurve, QIODeviceBase, QKeyCombination, QPropertyAnimation, QRegularExpression, QSettings, QTimer, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QKeySequence, QTextCursor
 from PySide6.QtSerialPort import QSerialPort, QSerialPortInfo
 from PySide6.QtWidgets import (
     QApplication,
@@ -21,6 +23,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QKeySequenceEdit,
     QLineEdit,
     QListWidget,
     QMainWindow,
@@ -34,6 +37,68 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+
+class WindowsHotkeyFilter(QAbstractNativeEventFilter):
+    """Register a global Windows hotkey and emit a callback through Qt's event loop."""
+
+    WM_HOTKEY = 0x0312
+    MOD_ALT = 0x0001
+    MOD_CONTROL = 0x0002
+    MOD_SHIFT = 0x0004
+    MOD_WIN = 0x0008
+    HOTKEY_ID = 0x534C
+
+    def __init__(self, callback) -> None:
+        super().__init__()
+        self.callback = callback
+        self.registered = False
+        self.modifiers = 0
+        self.key = 0
+
+    def nativeEventFilter(self, event_type, message):
+        if event_type == "windows_generic_MSG" and message:
+            msg = ctypes.cast(int(message), ctypes.POINTER(ctypes.wintypes.MSG)).contents
+            if msg.message == self.WM_HOTKEY and msg.wParam == self.HOTKEY_ID:
+                self.callback()
+                return True, 0
+        return False, 0
+
+    def register(self, key_sequence: QKeySequence) -> tuple[bool, str]:
+        self.unregister()
+        if key_sequence.isEmpty():
+            return False, "快捷键不能为空"
+        combination = key_sequence[0]
+        key = int(combination.key())
+        modifiers = combination.keyboardModifiers()
+        if not key:
+            return False, "快捷键无效"
+        modifier_value = 0
+        if modifiers & Qt.KeyboardModifier.ControlModifier:
+            modifier_value |= self.MOD_CONTROL
+        if modifiers & Qt.KeyboardModifier.AltModifier:
+            modifier_value |= self.MOD_ALT
+        if modifiers & Qt.KeyboardModifier.ShiftModifier:
+            modifier_value |= self.MOD_SHIFT
+        if modifiers & Qt.KeyboardModifier.MetaModifier:
+            modifier_value |= self.MOD_WIN
+        if modifier_value == 0:
+            return False, "快捷键至少需要包含 Ctrl、Alt、Shift 或 Win"
+        if sys.platform != "win32":
+            return False, "全局快捷键仅支持 Windows"
+        user32 = ctypes.windll.user32
+        if not user32.RegisterHotKey(None, self.HOTKEY_ID, modifier_value, key):
+            return False, "快捷键注册失败，可能已被其他程序占用"
+        self.registered = True
+        self.modifiers = modifier_value
+        self.key = key
+        return True, ""
+
+    def unregister(self) -> None:
+        if self.registered and sys.platform == "win32":
+            ctypes.windll.user32.UnregisterHotKey(None, self.HOTKEY_ID)
+        self.registered = False
+
 
 
 class SerialLogWindow(QMainWindow):
@@ -56,6 +121,8 @@ class SerialLogWindow(QMainWindow):
         self.hero_animation = None
         self.intro_animation = None
         self.intro_opacity = None
+        self.hotkey_filter = WindowsHotkeyFilter(self.toggle_window_visibility)
+        QApplication.instance().installNativeEventFilter(self.hotkey_filter)
         self.settings = QSettings("SerialLogTool", "SerialLogTool")
         self.saved_port_name = ""
 
@@ -142,6 +209,9 @@ class SerialLogWindow(QMainWindow):
         self.encoding_combo = QComboBox()
         self.encoding_combo.addItems(["utf-8", "gbk", "ascii", "latin-1"])
         self.encoding_combo.setCurrentText("utf-8")
+        self.window_hotkey_edit = QKeySequenceEdit()
+        self.window_hotkey_edit.setToolTip("设置全局快捷键，在程序最小化或后台运行时也可以显示/最小化窗口")
+        self.window_hotkey_edit.setMaximumWidth(180)
 
         def make_setting_pair(label_text: str, control: QWidget) -> QWidget:
             pair = QWidget()
@@ -160,6 +230,7 @@ class SerialLogWindow(QMainWindow):
         parity_pair = make_setting_pair("校验位", self.parity_combo)
         stop_pair = make_setting_pair("停止位", self.stop_bits_combo)
         encoding_pair = make_setting_pair("编码", self.encoding_combo)
+        hotkey_pair = make_setting_pair("快捷键", self.window_hotkey_edit)
 
         settings_layout.setHorizontalSpacing(8)
         settings_layout.addWidget(port_pair, 0, 0, 1, 2)
@@ -171,6 +242,7 @@ class SerialLogWindow(QMainWindow):
         settings_layout.addWidget(parity_pair, 1, 0, 1, 2)
         settings_layout.addWidget(stop_pair, 1, 2, 1, 2)
         settings_layout.addWidget(encoding_pair, 1, 4, 1, 2)
+        settings_layout.addWidget(hotkey_pair, 1, 6, 1, 3)
         settings_layout.setColumnStretch(8, 1)
         self._add_shadow(settings_card, blur_radius=22, y_offset=5, alpha=28)
         root.addWidget(settings_card)
@@ -365,6 +437,7 @@ class SerialLogWindow(QMainWindow):
         self.serial_port.errorOccurred.connect(self.handle_serial_error)
         self.filter_checkbox.toggled.connect(self.update_filter_state)
         self.filter_prefix_edit.textChanged.connect(self.update_filter_state)
+        self.window_hotkey_edit.keySequenceChanged.connect(self.update_global_hotkey)
 
     def _load_defaults(self) -> None:
         desktop = Path.home() / "Desktop"
@@ -383,6 +456,29 @@ class SerialLogWindow(QMainWindow):
         self.save_folder_edit.setText(self.settings.value("save_folder", str(desktop), type=str))
         self.file_name_edit.setText(self.settings.value("file_name", "log.txt", type=str))
         self.line_ending_combo.setCurrentText(self.settings.value("line_ending", "无换行", type=str))
+        saved_hotkey = self.settings.value("window_hotkey", "Ctrl+Alt+S", type=str)
+        self.window_hotkey_edit.setKeySequence(QKeySequence.fromString(saved_hotkey))
+        self.update_global_hotkey(self.window_hotkey_edit.keySequence())
+
+    def update_global_hotkey(self, key_sequence: QKeySequence) -> None:
+        success, error = self.hotkey_filter.register(key_sequence)
+        if success:
+            self.settings.setValue("window_hotkey", key_sequence.toString(QKeySequence.SequenceFormat.PortableText))
+            self.statusBar().showMessage(
+                f"显示/最小化快捷键：{key_sequence.toString(QKeySequence.SequenceFormat.NativeText)}",
+                3000,
+            )
+        elif error:
+            self.statusBar().showMessage(error, 5000)
+
+    def toggle_window_visibility(self) -> None:
+        if self.isMinimized() or not self.isVisible():
+            self.showNormal()
+            self.raise_()
+            self.activateWindow()
+            self.show_notice("窗口已显示", "info")
+        else:
+            self.showMinimized()
 
     def refresh_ports(self) -> None:
         available = [info.portName() for info in QSerialPortInfo.availablePorts()]
@@ -579,11 +675,17 @@ class SerialLogWindow(QMainWindow):
         self.settings.setValue("save_folder", self.save_folder_edit.text())
         self.settings.setValue("file_name", self.file_name_edit.text())
         self.settings.setValue("line_ending", self.line_ending_combo.currentText())
+        self.settings.setValue(
+            "window_hotkey",
+            self.window_hotkey_edit.keySequence().toString(QKeySequence.SequenceFormat.PortableText),
+        )
         self.settings.sync()
 
     def closeEvent(self, event) -> None:
         self.save_settings()
         self.is_closing = True
+        self.hotkey_filter.unregister()
+        QApplication.instance().removeNativeEventFilter(self.hotkey_filter)
         if self.serial_port.isOpen():
             self.serial_port.close()
         event.accept()
