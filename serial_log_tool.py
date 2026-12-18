@@ -501,12 +501,13 @@ class SerialLogWindow(QMainWindow):
         filter_row = QHBoxLayout()
         filter_title = QLabel("接收日志")
         filter_title.setObjectName("sectionTitle")
-        filter_hint = QLabel("按换行实时显示")
+        filter_hint = QLabel("按换行实时显示 · 多个前缀用逗号分隔")
         filter_hint.setObjectName("mutedText")
         self.filter_checkbox = QCheckBox("前缀过滤")
         self.filter_prefix_edit = QLineEdit()
-        self.filter_prefix_edit.setPlaceholderText("例如 [spi]")
-        self.filter_prefix_edit.setMaximumWidth(160)
+        self.filter_prefix_edit.setPlaceholderText("例如 [GPS], [HTTP]")
+        self.filter_prefix_edit.setToolTip("可填写多个前缀，用逗号或分号分隔，例如 [GPS], [HTTP]")
+        self.filter_prefix_edit.setMaximumWidth(240)
         self.clear_button = QPushButton("清空")
         self.clear_button.setObjectName("secondaryButton")
         self.pause_button = QPushButton("暂停滚动")
@@ -793,10 +794,14 @@ class SerialLogWindow(QMainWindow):
 
     def append_log_line(self, text: str) -> None:
         if self.filter_checkbox.isChecked():
-            prefix = self.filter_prefix_edit.text().strip()
-            if prefix:
+            # 支持逗号、中文逗号、分号和换行分隔多个前缀。
+            prefixes = [
+                item.strip().lower()
+                for item in re.split(r"[,，;；\n]+", self.filter_prefix_edit.text())
+                if item.strip()
+            ]
+            if prefixes:
                 normalized_text = text.strip().lower()
-                normalized_prefix = prefix.lower()
                 # 支持两种形式
                 # [spi] message
                 # [00:00:04.595][LCD] message
@@ -805,7 +810,7 @@ class SerialLogWindow(QMainWindow):
                     "",
                     normalized_text,
                 )
-                if not timestamp_removed.startswith(normalized_prefix):
+                if not any(timestamp_removed.startswith(prefix) for prefix in prefixes):
                     return
         horizontal_position = self.log_output.horizontalScrollBar().value()
         self.log_output.appendPlainText(text)
