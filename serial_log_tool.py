@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QKeySequenceEdit,
+    QLayout,
     QLineEdit,
     QListWidget,
     QMainWindow,
@@ -31,6 +32,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QPlainTextEdit,
     QSizePolicy,
+    QScrollArea,
     QSpinBox,
     QSplitter,
     QStatusBar,
@@ -295,29 +297,21 @@ class SerialLogWindow(QMainWindow):
         sidebar_layout.addWidget(brand_subtitle)
         sidebar_layout.addSpacing(10)
 
-        nav_title = QLabel("工具导航")
-        nav_title.setObjectName("navTitle")
-        sidebar_layout.addWidget(nav_title)
-
-        def make_nav_button(text: str, active: bool = False) -> QPushButton:
-            button = QPushButton(text)
-            button.setObjectName("navButtonActive" if active else "navButton")
-            button.setMinimumHeight(34)
-            return button
-
-        self.nav_monitor_button = make_nav_button("  ◉  日志监视", True)
-        self.nav_settings_button = make_nav_button("  ⚙  连接参数")
-        self.nav_save_button = make_nav_button("  ▣  保存日志")
-        self.nav_hotkey_button = make_nav_button("  ⌨  快捷键")
-        self.nav_buttons = [
-            (self.nav_monitor_button, "日志监视"),
-            (self.nav_settings_button, "连接参数"),
-            (self.nav_save_button, "保存日志"),
-            (self.nav_hotkey_button, "快捷键"),
-        ]
-        for button, _ in self.nav_buttons:
-            sidebar_layout.addWidget(button)
-        sidebar_layout.addSpacing(7)
+        self.sidebar_scroll = QScrollArea()
+        self.sidebar_scroll.setObjectName("sidebarScroll")
+        self.sidebar_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.sidebar_scroll.setWidgetResizable(True)
+        self.sidebar_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.sidebar_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.sidebar_scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        settings_content = QWidget()
+        settings_content.setObjectName("sidebarSettings")
+        settings_content.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        settings_stack = QVBoxLayout(settings_content)
+        settings_stack.setContentsMargins(4, 2, 10, 10)
+        settings_stack.setSpacing(14)
+        settings_stack.setSizeConstraint(QLayout.SizeConstraint.SetMinAndMaxSize)
+        sidebar_layout.addWidget(self.sidebar_scroll, 1)
 
         def make_setting_pair(label_text: str, control: QWidget) -> QWidget:
             pair = QWidget()
@@ -383,7 +377,8 @@ class SerialLogWindow(QMainWindow):
         connection_row.addWidget(self.port_status)
         settings_layout.addLayout(connection_row)
         self._add_shadow(settings_group, blur_radius=18, y_offset=4, alpha=20)
-        sidebar_layout.addWidget(settings_group)
+        settings_group.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        settings_stack.addWidget(settings_group)
 
         save_group = QGroupBox("保存日志")
         save_layout = QFormLayout(save_group)
@@ -404,7 +399,8 @@ class SerialLogWindow(QMainWindow):
         self.save_button.setObjectName("primaryButton")
         save_layout.addRow("", self.save_button)
         self._add_shadow(save_group, blur_radius=18, y_offset=4, alpha=20)
-        sidebar_layout.addWidget(save_group)
+        save_group.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        settings_stack.addWidget(save_group)
 
         hotkey_group = QGroupBox("快捷键")
         hotkey_layout = QVBoxLayout(hotkey_group)
@@ -415,10 +411,12 @@ class SerialLogWindow(QMainWindow):
         self.hotkey_value.setObjectName("hotkeyValue")
         hotkey_layout.addWidget(hotkey_label)
         hotkey_layout.addWidget(self.hotkey_value)
-        hotkey_layout.addWidget(QLabel("快捷键可在连接参数中重新录入。"))
+        hotkey_layout.addWidget(self.window_hotkey_edit)
         self._add_shadow(hotkey_group, blur_radius=18, y_offset=4, alpha=20)
-        sidebar_layout.addWidget(hotkey_group)
-        sidebar_layout.addStretch()
+        hotkey_group.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        settings_stack.addWidget(hotkey_group)
+        settings_stack.addStretch()
+        self.sidebar_scroll.setWidget(settings_content)
 
         sidebar_tip = QLabel("实时串口  ·  接收、过滤、发送和保存日志")
         sidebar_tip.setObjectName("sidebarTipText")
@@ -600,15 +598,12 @@ class SerialLogWindow(QMainWindow):
             #brandMark { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1, stop: 0 #65c7de, stop: 1 #9b8fdf); color: white; border-radius: 11px; min-width: 32px; max-width: 32px; min-height: 32px; max-height: 32px; font-size: 18px; font-weight: 900; qproperty-alignment: AlignCenter; }
             #brandName { color: #263f50; font-size: 18px; font-weight: 900; }
             #brandSubtitle { color: #91a6b1; font-size: 11px; padding-left: 2px; }
-            #navTitle { color: #a1b0b8; font-size: 11px; font-weight: 700; padding-left: 10px; }
-            #navButton, #navButtonActive { text-align: left; border-radius: 10px; padding: 8px 10px; color: #6b8490; background: transparent; border: 1px solid transparent; font-weight: 600; }
-            #navButton:hover { background: #f1f7fa; color: #376276; }
-            #navButtonActive { background: #eaf7fb; color: #277b9b; border: 1px solid #d5eef4; font-weight: 800; }
             #sidebarTip { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1, stop: 0 #effafe, stop: 1 #f4f0ff); border: 1px solid #e2edf3; border-radius: 13px; }
             #tipTitle { color: #3c7488; font-weight: 800; }
             #tipText { color: #78939f; font-size: 11px; line-height: 1.35; }
             #sidebarTipText { color: #91a6b1; font-size: 10px; padding: 3px 4px; }
             #versionLabel { color: #b0bdc4; font-size: 10px; padding-left: 4px; }
+            #sidebarScroll, #sidebarSettings, #sidebarScroll > QWidget > QWidget { background: transparent; border: none; }
             #workspace { background: transparent; }
             #topbar { background: rgba(255,255,255,0.82); border: 1px solid #e7eff2; border-radius: 12px; }
             #breadcrumb { color: #78929e; font-size: 12px; }
@@ -670,16 +665,6 @@ class SerialLogWindow(QMainWindow):
         self.filter_checkbox.toggled.connect(self.update_filter_state)
         self.filter_prefix_edit.textChanged.connect(self.update_filter_state)
         self.window_hotkey_edit.keySequenceChanged.connect(self.update_global_hotkey)
-        for button, name in self.nav_buttons:
-            button.clicked.connect(lambda checked=False, b=button, n=name: self.select_nav(b, n))
-
-    def select_nav(self, selected_button: QPushButton, section_name: str) -> None:
-        for button, _ in self.nav_buttons:
-            button.setObjectName("navButtonActive" if button is selected_button else "navButton")
-            button.style().unpolish(button)
-            button.style().polish(button)
-            button.update()
-        self.statusBar().showMessage(f"当前区域：{section_name}", 1800)
 
     def _load_defaults(self) -> None:
         desktop = Path.home() / "Desktop"
