@@ -659,8 +659,6 @@ class SerialLogWindow(QMainWindow):
         self.save_button.clicked.connect(self.save_logs)
         self.serial_port.readyRead.connect(self.read_serial_data)
         self.serial_port.errorOccurred.connect(self.handle_serial_error)
-        self.filter_checkbox.toggled.connect(self.update_filter_state)
-        self.filter_prefix_edit.textChanged.connect(self.update_filter_state)
         self.window_hotkey_edit.keySequenceChanged.connect(self.update_global_hotkey)
 
     def _load_defaults(self) -> None:
@@ -676,7 +674,6 @@ class SerialLogWindow(QMainWindow):
         self.encoding_combo.setCurrentText(self.settings.value("encoding", "utf-8", type=str))
         self.filter_checkbox.setChecked(self.settings.value("filter_enabled", False, type=bool))
         self.filter_prefix_edit.setText(self.settings.value("filter_prefix", "", type=str))
-        self.filter_prefix_edit.setEnabled(self.filter_checkbox.isChecked())
         self.save_folder_edit.setText(self.settings.value("save_folder", str(desktop), type=str))
         self.file_name_edit.setText(self.settings.value("file_name", "log.txt", type=str))
         if hasattr(self, "save_stat_value"):
@@ -822,9 +819,6 @@ class SerialLogWindow(QMainWindow):
             self.log_output.verticalScrollBar().setValue(
                 self.log_output.verticalScrollBar().maximum()
             )
-
-    def update_filter_state(self) -> None:
-        self.filter_prefix_edit.setEnabled(self.filter_checkbox.isChecked())
 
     def clear_log_output(self) -> None:
         self.log_output.clear()
