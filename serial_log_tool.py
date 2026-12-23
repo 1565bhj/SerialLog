@@ -535,6 +535,25 @@ class SerialLogWindow(QMainWindow):
 
         send_group = QGroupBox("发送日志")
         send_layout = QVBoxLayout(send_group)
+        preset_row = QHBoxLayout()
+        preset_label = QLabel("预设")
+        preset_label.setObjectName("mutedText")
+        self.send_preset_combo = QComboBox()
+        self.send_preset_combo.setMinimumWidth(150)
+        self.send_preset_combo.setPlaceholderText("选择发送指令")
+        self.preset_name_edit = QLineEdit()
+        self.preset_name_edit.setPlaceholderText("预设名称")
+        self.preset_name_edit.setMaximumWidth(150)
+        self.save_preset_button = QPushButton("保存预设")
+        self.save_preset_button.setObjectName("secondaryButton")
+        self.delete_preset_button = QPushButton("删除")
+        self.delete_preset_button.setObjectName("secondaryButton")
+        preset_row.addWidget(preset_label)
+        preset_row.addWidget(self.send_preset_combo, 1)
+        preset_row.addWidget(self.preset_name_edit)
+        preset_row.addWidget(self.save_preset_button)
+        preset_row.addWidget(self.delete_preset_button)
+        send_layout.addLayout(preset_row)
         send_row = QHBoxLayout()
         self.send_input = QLineEdit()
         self.send_input.setPlaceholderText("输入要发送的文本")
@@ -659,6 +678,9 @@ class SerialLogWindow(QMainWindow):
         self.pause_button.clicked.connect(self.toggle_pause)
         self.send_button.clicked.connect(self.send_text)
         self.send_input.returnPressed.connect(self.send_text)
+        self.send_preset_combo.currentIndexChanged.connect(self.apply_send_preset)
+        self.save_preset_button.clicked.connect(self.save_send_preset)
+        self.delete_preset_button.clicked.connect(self.delete_send_preset)
         self.choose_folder_button.clicked.connect(self.choose_save_folder)
         self.save_button.clicked.connect(self.save_logs)
         self.serial_port.readyRead.connect(self.read_serial_data)
@@ -687,6 +709,7 @@ class SerialLogWindow(QMainWindow):
         saved_hotkey = self.settings.value("window_hotkey", "Ctrl+Alt+S", type=str)
         self.window_hotkey_edit.setKeySequence(QKeySequence.fromString(saved_hotkey))
         self.update_global_hotkey(self.window_hotkey_edit.keySequence())
+        self.load_send_presets()
 
     def update_global_hotkey(self, key_sequence: QKeySequence) -> None:
         success, error = self.hotkey_filter.register(key_sequence, int(self.winId()))
@@ -890,6 +913,69 @@ class SerialLogWindow(QMainWindow):
         self.show_notice(f"已发送 {written} 字节", "success")
         self.send_input.clear()
 
+    def load_send_presets(self) -> None:
+        self.send_preset_combo.blockSignals(True)
+        self.send_preset_combo.clear()
+        size = self.settings.beginReadArray("send_presets")
+        for index in range(size):
+            self.settings.setArrayIndex(index)
+            name = self.settings.value("name", "", type=str).strip()
+            command = self.settings.value("command", "", type=str)
+            if name:
+                self.send_preset_combo.addItem(name, command)
+        self.settings.endArray()
+        self.send_preset_combo.blockSignals(False)
+
+    def save_send_presets(self) -> None:
+        self.settings.beginWriteArray("send_presets")
+        for index in range(self.send_preset_combo.count()):
+            self.settings.setArrayIndex(index)
+            self.settings.setValue("name", self.send_preset_combo.itemText(index))
+            self.settings.setValue("command", self.send_preset_combo.itemData(index) or "")
+        self.settings.endArray()
+        self.settings.sync()
+
+    def apply_send_preset(self, index: int) -> None:
+        if index < 0:
+            return
+        command = self.send_preset_combo.itemData(index)
+        if command is not None:
+            self.send_input.setText(str(command))
+        self.preset_name_edit.setText(self.send_preset_combo.itemText(index))
+
+    def save_send_preset(self) -> None:
+        name = self.preset_name_edit.text().strip()
+        command = self.send_input.text()
+        if not name:
+            self.show_notice("请输入预设名称", "warning")
+            self.preset_name_edit.setFocus()
+            return
+        if not command:
+            self.show_notice("请输入要保存的指令", "warning")
+            self.send_input.setFocus()
+            return
+
+        index = self.send_preset_combo.findText(name, Qt.MatchFlag.MatchExactly)
+        if index < 0:
+            self.send_preset_combo.addItem(name, command)
+            index = self.send_preset_combo.count() - 1
+        else:
+            self.send_preset_combo.setItemData(index, command)
+        self.send_preset_combo.setCurrentIndex(index)
+        self.save_send_presets()
+        self.show_notice(f"预设“{name}”已保存", "success")
+
+    def delete_send_preset(self) -> None:
+        index = self.send_preset_combo.currentIndex()
+        if index < 0:
+            self.show_notice("请先选择要删除的预设", "warning")
+            return
+        name = self.send_preset_combo.itemText(index)
+        self.send_preset_combo.removeItem(index)
+        self.preset_name_edit.clear()
+        self.save_send_presets()
+        self.show_notice(f"预设“{name}”已删除", "info")
+
     def choose_save_folder(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, "选择保存文件夹", self.save_folder_edit.text())
         if folder:
@@ -961,6 +1047,7 @@ class SerialLogWindow(QMainWindow):
         self.settings.setValue("save_folder", self.save_folder_edit.text())
         self.settings.setValue("file_name", self.file_name_edit.text())
         self.settings.setValue("line_ending", self.line_ending_combo.currentText())
+        self.save_send_presets()
         self.settings.setValue(
             "window_hotkey",
             self.window_hotkey_edit.keySequence().toString(QKeySequence.SequenceFormat.PortableText),
