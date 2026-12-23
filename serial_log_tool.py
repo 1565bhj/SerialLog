@@ -659,6 +659,7 @@ class SerialLogWindow(QMainWindow):
         self.save_button.clicked.connect(self.save_logs)
         self.serial_port.readyRead.connect(self.read_serial_data)
         self.serial_port.errorOccurred.connect(self.handle_serial_error)
+        self.baud_combo.currentTextChanged.connect(self.update_baud_rate)
         self.window_hotkey_edit.keySequenceChanged.connect(self.update_global_hotkey)
 
     def _load_defaults(self) -> None:
@@ -766,13 +767,23 @@ class SerialLogWindow(QMainWindow):
             "background: #edf3f6; color: #5c7482; border-radius: 10px; padding: 5px 10px;"
         )
         self.port_combo.setEnabled(not connected)
-        self.baud_combo.setEnabled(not connected)
+        # 波特率可以在串口打开后修改，并立即应用到当前连接。
+        self.baud_combo.setEnabled(True)
         self.data_bits_combo.setEnabled(not connected)
         self.parity_combo.setEnabled(not connected)
         self.stop_bits_combo.setEnabled(not connected)
         self._set_open_button_glow(connected)
         if hasattr(self, "encoding_stat_value"):
             self.encoding_stat_value.setText(self.encoding_combo.currentText().upper())
+
+    def update_baud_rate(self, baud_text: str) -> None:
+        if not self.serial_port.isOpen() or not baud_text:
+            return
+        if self.serial_port.setBaudRate(int(baud_text)):
+            self.settings.setValue("baud_rate", baud_text)
+            self.show_notice(f"波特率已切换为 {baud_text}", "success")
+        else:
+            self.show_notice(f"波特率切换失败：{self.serial_port.errorString()}", "error")
 
     def read_serial_data(self) -> None:
         self.receive_buffer.extend(bytes(self.serial_port.readAll()))
