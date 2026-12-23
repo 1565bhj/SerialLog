@@ -237,6 +237,10 @@ class SerialLogWindow(QMainWindow):
         super().__init__()
         self.serial_port = QSerialPort(self)
         self.receive_buffer = bytearray()
+        self.partial_receive_timer = QTimer(self)
+        self.partial_receive_timer.setSingleShot(True)
+        self.partial_receive_timer.setInterval(30)
+        self.partial_receive_timer.timeout.connect(self.flush_partial_receive_buffer)
         self.last_ports: list[str] = []
         self.user_scrolling_paused = False
         self.is_closing = False
@@ -749,6 +753,7 @@ class SerialLogWindow(QMainWindow):
         self.serial_port.setFlowControl(QSerialPort.FlowControl.NoFlowControl)
 
         if self.serial_port.open(QIODeviceBase.OpenModeFlag.ReadWrite):
+            self.partial_receive_timer.stop()
             self.receive_buffer.clear()
             self.update_connection_ui(True)
             self.show_notice(f"已打开 {port_name}", "success")
@@ -807,6 +812,18 @@ class SerialLogWindow(QMainWindow):
                 separator_end += 1
             self.receive_buffer = self.receive_buffer[separator_end:]
             self.append_received_line(raw_line)
+
+        # 某些设备持续输出时不会及时发送换行符。短暂等待后先显示当前片段，
+        # 后续收到换行符时仍会按完整日志继续切分。
+        if self.receive_buffer and not self.partial_receive_timer.isActive():
+            self.partial_receive_timer.start()
+
+    def flush_partial_receive_buffer(self) -> None:
+        if not self.receive_buffer:
+            return
+        raw_line = bytes(self.receive_buffer)
+        self.receive_buffer.clear()
+        self.append_received_line(raw_line)
 
     def append_received_line(self, raw_line: bytes) -> None:
         encoding = self.encoding_combo.currentText()
