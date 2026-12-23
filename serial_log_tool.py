@@ -776,10 +776,26 @@ class SerialLogWindow(QMainWindow):
 
     def read_serial_data(self) -> None:
         self.receive_buffer.extend(bytes(self.serial_port.readAll()))
-        while b"\n" in self.receive_buffer:
-            raw_line, _, remaining = self.receive_buffer.partition(b"\n")
-            self.receive_buffer = bytearray(remaining)
-            self.append_received_line(raw_line.rstrip(b"\r"))
+        # 设备可能使用 LF、CRLF 或单独的 CR 作为日志分隔符。
+        # 以最先出现的换行字节切分，并把 CRLF 当成同一个分隔符处理。
+        while True:
+            line_feed_index = self.receive_buffer.find(b"\n")
+            carriage_return_index = self.receive_buffer.find(b"\r")
+            separator_indexes = [index for index in (line_feed_index, carriage_return_index) if index >= 0]
+            if not separator_indexes:
+                break
+
+            separator_index = min(separator_indexes)
+            raw_line = bytes(self.receive_buffer[:separator_index])
+            separator_end = separator_index + 1
+            if (
+                self.receive_buffer[separator_index:separator_end] == b"\r"
+                and separator_end < len(self.receive_buffer)
+                and self.receive_buffer[separator_end:separator_end + 1] == b"\n"
+            ):
+                separator_end += 1
+            self.receive_buffer = self.receive_buffer[separator_end:]
+            self.append_received_line(raw_line)
 
     def append_received_line(self, raw_line: bytes) -> None:
         encoding = self.encoding_combo.currentText()
