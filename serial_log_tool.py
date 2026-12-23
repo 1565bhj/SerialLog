@@ -911,7 +911,6 @@ class SerialLogWindow(QMainWindow):
             self.show_notice(f"发送失败：{self.serial_port.errorString()}", "error")
             return
         self.show_notice(f"已发送 {written} 字节", "success")
-        self.send_input.clear()
 
     def load_send_presets(self) -> None:
         self.send_preset_combo.blockSignals(True)
