@@ -63,6 +63,7 @@ class ElidedComboBox(QComboBox):
             max(0, edit_rect.width() - 6),
         )
         painter.drawComplexControl(QStyle.ComplexControl.CC_ComboBox, option)
+        painter.drawControl(QStyle.ControlElement.CE_ComboBoxLabel, option)
         painter.end()
 
 
