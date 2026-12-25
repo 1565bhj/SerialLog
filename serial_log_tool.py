@@ -35,10 +35,35 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSpinBox,
     QSplitter,
+    QStyle,
+    QStyleOptionComboBox,
+    QStylePainter,
     QStatusBar,
     QVBoxLayout,
     QWidget,
 )
+
+
+class ElidedComboBox(QComboBox):
+    """在当前显示区域不足时用省略号显示选中项。"""
+
+    def paintEvent(self, event) -> None:
+        painter = QStylePainter(self)
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        edit_rect = self.style().subControlRect(
+            QStyle.ComplexControl.CC_ComboBox,
+            option,
+            QStyle.SubControl.SC_ComboBoxEditField,
+            self,
+        )
+        option.currentText = self.fontMetrics().elidedText(
+            self.currentText(),
+            Qt.TextElideMode.ElideRight,
+            max(0, edit_rect.width() - 6),
+        )
+        painter.drawComplexControl(QStyle.ComplexControl.CC_ComboBox, option)
+        painter.end()
 
 
 class KbdLlHookStruct(ctypes.Structure):
@@ -341,8 +366,7 @@ class SerialLogWindow(QMainWindow):
         settings_layout.setContentsMargins(12, 18, 12, 12)
         settings_layout.setSpacing(7)
 
-        self.port_combo = QComboBox()
-        self.port_combo.setMinimumWidth(230)
+        self.port_combo = ElidedComboBox()
         self.refresh_ports_button = QPushButton("刷新串口")
         self.refresh_ports_button.setObjectName("secondaryButton")
         self.refresh_ports_button.setToolTip("立即刷新可用串口")
@@ -359,17 +383,17 @@ class SerialLogWindow(QMainWindow):
         self.status_opacity.setOpacity(1.0)
         self.port_status.setGraphicsEffect(self.status_opacity)
 
-        self.baud_combo = QComboBox()
+        self.baud_combo = ElidedComboBox()
         self.baud_combo.addItems(["9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600", "1000000"])
         self.baud_combo.setCurrentText("115200")
-        self.data_bits_combo = QComboBox()
+        self.data_bits_combo = ElidedComboBox()
         self.data_bits_combo.addItems(["5", "6", "7", "8"])
         self.data_bits_combo.setCurrentText("8")
-        self.parity_combo = QComboBox()
+        self.parity_combo = ElidedComboBox()
         self.parity_combo.addItems(["None", "Even", "Odd", "Mark", "Space"])
-        self.stop_bits_combo = QComboBox()
+        self.stop_bits_combo = ElidedComboBox()
         self.stop_bits_combo.addItems(["1", "1.5", "2"])
-        self.encoding_combo = QComboBox()
+        self.encoding_combo = ElidedComboBox()
         self.encoding_combo.addItems(["utf-8", "gbk", "ascii", "latin-1"])
         self.encoding_combo.setCurrentText("utf-8")
         self.window_hotkey_edit = QKeySequenceEdit()
@@ -549,7 +573,7 @@ class SerialLogWindow(QMainWindow):
         preset_row = QHBoxLayout()
         preset_label = QLabel("预设")
         preset_label.setObjectName("mutedText")
-        self.send_preset_combo = QComboBox()
+        self.send_preset_combo = ElidedComboBox()
         self.send_preset_combo.setMinimumWidth(150)
         self.send_preset_combo.setPlaceholderText("选择发送指令")
         self.preset_name_edit = QLineEdit()
@@ -568,7 +592,7 @@ class SerialLogWindow(QMainWindow):
         send_row = QHBoxLayout()
         self.send_input = QLineEdit()
         self.send_input.setPlaceholderText("输入要发送的文本")
-        self.line_ending_combo = QComboBox()
+        self.line_ending_combo = ElidedComboBox()
         self.line_ending_combo.addItems(["无换行", "LF (\\n)", "CRLF (\\r\\n)"])
         self.send_button = QPushButton("发送")
         self.send_button.setObjectName("primaryButton")
@@ -657,9 +681,14 @@ class SerialLogWindow(QMainWindow):
             #cardTitle { color: #3c687a; font-size: 14px; font-weight: 900; }
             #settingLabel { color: #6d8995; font-size: 12px; font-weight: 600; }
             QComboBox, QLineEdit, QSpinBox, QKeySequenceEdit { background: #ffffff; color: #294354; border: 1px solid #cfdee5; border-radius: 8px; padding: 6px 8px; min-height: 18px; }
-            QComboBox:hover, QLineEdit:hover, QSpinBox:hover, QKeySequenceEdit:hover { border: 1px solid #94cbe0; background: #ffffff; }
-            QComboBox:focus, QLineEdit:focus, QSpinBox:focus, QKeySequenceEdit:focus { border: 1px solid #76bad8; background: #ffffff; }
-            QComboBox QAbstractItemView { background: #ffffff; color: #294354; selection-background-color: #d7f0fa; border: 1px solid #a9d1e1; }
+            QComboBox { background: #f8fcfd; padding-right: 24px; }
+            QComboBox:hover { border: 1px solid #b8dbe6; background: #fbfeff; }
+            QComboBox:focus { border: 1px solid #9bcddd; background: #ffffff; }
+            QComboBox::drop-down { width: 24px; border: 0; border-left: 1px solid #e3eef2; background: transparent; }
+            QComboBox::drop-down:hover { background: #edf7fa; border-top-right-radius: 8px; border-bottom-right-radius: 8px; }
+            QComboBox QAbstractItemView { background: #ffffff; color: #294354; selection-background-color: #e4f4f8; selection-color: #294354; border: 1px solid #c8dfe7; border-radius: 8px; padding: 4px; outline: 0; }
+            QLineEdit:hover, QSpinBox:hover, QKeySequenceEdit:hover { border: 1px solid #94cbe0; background: #ffffff; }
+            QLineEdit:focus, QSpinBox:focus, QKeySequenceEdit:focus { border: 1px solid #76bad8; background: #ffffff; }
             QPushButton { border: 0; border-radius: 9px; padding: 7px 13px; min-height: 18px; font-weight: 700; }
             QPushButton:pressed { padding-top: 9px; padding-bottom: 5px; }
             #primaryButton { background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1, stop: 0 #69c3df, stop: 0.52 #7fa9e6, stop: 1 #ad98dc); color: white; font-weight: 800; border: 1px solid #ffffff; }
