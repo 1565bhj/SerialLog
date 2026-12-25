@@ -335,7 +335,7 @@ class SerialLogWindow(QMainWindow):
         settings_layout.setSpacing(7)
 
         self.port_combo = QComboBox()
-        self.port_combo.setMinimumWidth(130)
+        self.port_combo.setMinimumWidth(230)
         self.refresh_ports_button = QPushButton("刷新串口")
         self.refresh_ports_button.setObjectName("secondaryButton")
         self.refresh_ports_button.setToolTip("立即刷新可用串口")
@@ -735,15 +735,21 @@ class SerialLogWindow(QMainWindow):
             self.showMinimized()
 
     def refresh_ports(self) -> None:
-        available = [info.portName() for info in QSerialPortInfo.availablePorts()]
-        current = self.port_combo.currentText()
+        port_infos = list(QSerialPortInfo.availablePorts())
+        available = [info.portName() for info in port_infos]
+        current = self.port_combo.currentData() or self.port_combo.currentText()
         self.last_ports = available
         self.port_combo.blockSignals(True)
         self.port_combo.clear()
-        self.port_combo.addItems(available)
+        for info in port_infos:
+            description = info.description().strip()
+            display_name = f"{info.portName()}:{description}" if description else info.portName()
+            self.port_combo.addItem(display_name, info.portName())
+            self.port_combo.setItemData(self.port_combo.count() - 1, display_name, Qt.ItemDataRole.ToolTipRole)
         preferred = current or self.saved_port_name
-        if preferred in available:
-            self.port_combo.setCurrentText(preferred)
+        preferred_index = self.port_combo.findData(preferred)
+        if preferred_index >= 0:
+            self.port_combo.setCurrentIndex(preferred_index)
         self.port_combo.blockSignals(False)
 
         if self.serial_port.isOpen() and self.serial_port.portName() not in available:
@@ -763,7 +769,7 @@ class SerialLogWindow(QMainWindow):
         self.open_serial()
 
     def open_serial(self) -> None:
-        port_name = self.port_combo.currentText().strip()
+        port_name = (self.port_combo.currentData() or self.port_combo.currentText()).strip()
         if not port_name:
             self.show_notice("请先选择可用串口", "warning")
             return
@@ -1035,7 +1041,7 @@ class SerialLogWindow(QMainWindow):
             self.status_animation.start()
 
     def save_settings(self) -> None:
-        self.settings.setValue("port", self.port_combo.currentText())
+        self.settings.setValue("port", self.port_combo.currentData() or self.port_combo.currentText())
         self.settings.setValue("baud_rate", self.baud_combo.currentText())
         self.settings.setValue("data_bits", self.data_bits_combo.currentText())
         self.settings.setValue("parity", self.parity_combo.currentText())
